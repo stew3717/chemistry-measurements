@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { StudentStats } from '../../types/measurement';
 import {
-  FileText,
   Printer,
   Download,
-  CheckCircle2,
   HelpCircle,
   Sparkles,
   BookOpen,
@@ -11,23 +10,19 @@ import {
   Save,
   Check,
   Award,
-  AlertCircle,
-  Flame,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface ReflectionModuleProps {
+  stats: StudentStats;
   onCompleteReflection?: () => void;
 }
 
 const STORAGE_KEY = 'chem_measurement_reflection_data';
 
-export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
-  // Student metadata
+export const ReflectionModule: React.FC<ReflectionModuleProps> = ({ stats }) => {
+  // Student name
   const [studentName, setStudentName] = useState('');
-  const [classPeriod, setClassPeriod] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [teacherName, setTeacherName] = useState('');
 
   // Responses for the 3 questions
   const [q1Response, setQ1Response] = useState('');
@@ -37,7 +32,6 @@ export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
   // UI state
   const [showHints, setShowHints] = useState<{ [key: number]: boolean }>({ 1: false, 2: false, 3: false });
   const [savedToast, setSavedToast] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
 
   // Load from localStorage on mount
   useEffect(() => {
@@ -46,9 +40,6 @@ export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.studentName) setStudentName(parsed.studentName);
-        if (parsed.classPeriod) setClassPeriod(parsed.classPeriod);
-        if (parsed.date) setDate(parsed.date);
-        if (parsed.teacherName) setTeacherName(parsed.teacherName);
         if (parsed.q1Response) setQ1Response(parsed.q1Response);
         if (parsed.q2Response) setQ2Response(parsed.q2Response);
         if (parsed.q3Response) setQ3Response(parsed.q3Response);
@@ -63,9 +54,6 @@ export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
     try {
       const data = {
         studentName,
-        classPeriod,
-        date,
-        teacherName,
         q1Response,
         q2Response,
         q3Response,
@@ -74,7 +62,7 @@ export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
     } catch (e) {
       console.error('Error saving reflection to localStorage:', e);
     }
-  }, [studentName, classPeriod, date, teacherName, q1Response, q2Response, q3Response]);
+  }, [studentName, q1Response, q2Response, q3Response]);
 
   const handleManualSave = () => {
     setSavedToast(true);
@@ -86,7 +74,6 @@ export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
       setQ1Response('');
       setQ2Response('');
       setQ3Response('');
-      setSubmitted(false);
       localStorage.removeItem(STORAGE_KEY);
     }
   };
@@ -94,6 +81,19 @@ export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
   const handleToggleHint = (qNum: number) => {
     setShowHints((prev) => ({ ...prev, [qNum]: !prev[qNum] }));
   };
+
+  // Performance summary metrics
+  const practiceSolved = stats.practiceSolved || 0;
+  const practiceAttempts = stats.practiceAttempts || 0;
+  const practiceFirstTry = stats.practiceFirstTry || 0;
+  const practiceAccuracy =
+    practiceAttempts > 0 ? Math.round((practiceSolved / practiceAttempts) * 100) : null;
+  const questSolved = stats.questSolved || 0;
+  const blitzSolved = stats.blitzSolved || 0;
+  const blitzBestScore = stats.blitzBestScore || 0;
+  const blitzBestStreak = stats.blitzBestStreak || 0;
+  const spotErrorSolved = stats.spotErrorSolved || 0;
+  const unlockedBadges = (stats.badges || []).filter((b) => b.unlocked).length;
 
   // Calculate completion percentage
   const wordsQ1 = q1Response.trim() ? q1Response.trim().split(/\s+/).length : 0;
@@ -107,20 +107,18 @@ export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
 
   // Trigger PDF print dialog
   const handleSaveAsPDF = () => {
-    setSubmitted(true);
     handleManualSave();
     confetti({
       particleCount: 50,
       spread: 60,
       origin: { y: 0.6 },
     });
-    // Brief timeout so state updates before print dialog opens
     setTimeout(() => {
       window.print();
     }, 200);
   };
 
-  // Text/HTML download fallback option
+  // Text download fallback option
   const handleDownloadDoc = () => {
     const content = `
 ===================================================================
@@ -129,10 +127,26 @@ export const ReflectionModule: React.FC<ReflectionModuleProps> = () => {
 ===================================================================
 
 Student Name:   ${studentName || 'Not specified'}
-Class Period:   ${classPeriod || 'Not specified'}
-Date:           ${date || 'Not specified'}
-Teacher/Course: ${teacherName || 'Not specified'}
-Generated:      ${new Date().toLocaleString()}
+
+-------------------------------------------------------------------
+PERFORMANCE SUMMARY
+-------------------------------------------------------------------
+02 Practice Lab:
+  - Problems Solved:     ${practiceSolved}
+  - First-Try Correct:   ${practiceFirstTry}
+  - Accuracy:            ${practiceAccuracy !== null ? `${practiceAccuracy}% (${practiceSolved}/${practiceAttempts} checks)` : 'N/A'}
+
+03 Quest & Blitz:
+  - Campaign Targets:    ${questSolved} solved
+  - Speed Blitz Solved:  ${blitzSolved}
+  - Best Blitz Score:    ${blitzBestScore} pts
+  - Best Blitz Streak:   ${blitzBestStreak}x
+  - Spot the Error:      ${spotErrorSolved} solved
+
+Overall Totals:
+  - Total Points:        ${stats.xp}
+  - Best Streak:         ${stats.bestStreak}x
+  - Badges Unlocked:     ${unlockedBadges} of ${(stats.badges || []).length}
 
 -------------------------------------------------------------------
 QUESTION 1: Certain Digits and the One Estimated Digit
@@ -163,16 +177,6 @@ graduated cylinder or buret?
 
 Student Response:
 ${q3Response || '(No response entered)'}
-
-===================================================================
-Teacher Review & Qualitative Feedback:
-[  ] Question 1: Certain and Estimated Digits
-[  ] Question 2: Meniscus and Buret Technique
-[  ] Question 3: Beaker vs Precision Glassware
-Status: [  ] Complete   [  ] Needs Revision
-Teacher Comments: _________________________________________________
-Teacher Signature: ______________________ Date: ___________________
-===================================================================
     `;
 
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -290,9 +294,9 @@ Teacher Signature: ______________________ Date: ___________________
           </div>
         </div>
 
-        {/* Student Information Fields */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 sm:p-5 bg-slate-50 rounded-xl border border-slate-200 print:bg-transparent print:border-slate-300">
-          <div className="space-y-1">
+        {/* Student Name Field */}
+        <div className="p-4 sm:p-5 bg-slate-50 rounded-xl border border-slate-200 print:bg-transparent print:border-slate-300">
+          <div className="max-w-md space-y-1">
             <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
               Student Full Name:
             </label>
@@ -301,46 +305,84 @@ Teacher Signature: ______________________ Date: ___________________
               placeholder="Your Name"
               value={studentName}
               onChange={(e) => setStudentName(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-blue-600 print:border-none print:p-0 print:font-bold"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-              Class Period / Section:
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. Period 2 / Lab A"
-              value={classPeriod}
-              onChange={(e) => setClassPeriod(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-blue-600 print:border-none print:p-0 print:font-bold"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">Date:</label>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-blue-600 print:border-none print:p-0 print:font-bold"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-              Teacher / Course:
-            </label>
-            <input
-              type="text"
-              placeholder="Instructor Name"
-              value={teacherName}
-              onChange={(e) => setTeacherName(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-blue-600 print:border-none print:p-0 print:font-bold"
+              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:border-blue-600 print:border-none print:p-0 print:font-bold"
             />
           </div>
         </div>
+
+        {/* Performance Summary: Practice Lab + Quest & Blitz */}
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+              Your Lab Performance Summary
+            </h3>
+            <span className="text-xs text-slate-500 font-mono tabular-nums">
+              Total Points: <strong className="text-slate-900">{stats.xp}</strong> · Best Streak:{' '}
+              <strong className="text-slate-900">{stats.bestStreak}x</strong> · Badges:{' '}
+              <strong className="text-slate-900">
+                {unlockedBadges}/{(stats.badges || []).length}
+              </strong>
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Practice Lab Summary */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 print:border-slate-400">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <span className="text-xs font-bold text-blue-700 uppercase tracking-wider">02 Practice Lab</span>
+                <span className="text-xs font-medium text-emerald-700">
+                  {practiceSolved >= 5 ? 'Requirement met' : `${practiceSolved}/5 solved`}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-3 text-center tabular-nums">
+                <div>
+                  <div className="text-2xl font-mono font-bold text-slate-900">{practiceSolved}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Solved</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-mono font-bold text-blue-700">{practiceFirstTry}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">First Try</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-mono font-bold text-emerald-700">
+                    {practiceAccuracy !== null ? `${practiceAccuracy}%` : '—'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Accuracy</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Quest & Blitz Summary */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 print:border-slate-400">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <span className="text-xs font-bold text-purple-700 uppercase tracking-wider">03 Quest &amp; Blitz</span>
+                <span className="text-xs font-medium text-slate-500">
+                  {questSolved + blitzSolved + spotErrorSolved === 0
+                    ? 'Not started yet'
+                    : `${questSolved + blitzSolved + spotErrorSolved} total solved`}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center tabular-nums">
+                <div>
+                  <div className="text-2xl font-mono font-bold text-slate-900">{questSolved}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Campaign</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-mono font-bold text-slate-900">{blitzSolved}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Blitz Solved</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-mono font-bold text-amber-600">{blitzBestScore}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Best Blitz</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-mono font-bold text-emerald-700">{spotErrorSolved}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Spot Error</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* ============================================================ */}
         {/* REFLECTION QUESTION 1 */}
@@ -526,57 +568,6 @@ Teacher Signature: ______________________ Date: ___________________
               onChange={(e) => setQ3Response(e.target.value)}
               className="w-full bg-slate-50/50 border border-slate-300 rounded-xl p-3.5 text-xs sm:text-sm text-slate-900 leading-relaxed focus:bg-white focus:border-emerald-600 focus:outline-none transition-colors print:bg-transparent print:border-slate-300 print:text-xs"
             />
-          </div>
-        </div>
-
-        {/* ============================================================ */}
-        {/* TEACHER ASSESSMENT & FEEDBACK SECTION */}
-        {/* ============================================================ */}
-        <div className="pt-6 border-t-2 border-slate-200 space-y-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <div className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                Laboratory Review & Qualitative Feedback
-              </div>
-              <div className="text-xs text-slate-600">
-                Evaluates conceptual synthesis of measurement precision, significant figures, and volumetric techniques.
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 text-xs font-mono font-bold text-slate-800 bg-slate-50 p-2.5 rounded-xl border border-slate-200 print:border-slate-400">
-              <span>STATUS: [ &nbsp; ] Complete &nbsp;&nbsp; [ &nbsp; ] Needs Revision</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] text-slate-700">
-            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 print:bg-transparent">
-              <div className="font-bold text-slate-900 mb-1">1. Certain vs Uncertain Digits</div>
-              <div className="text-slate-600">Correctly describes all known digits + 1 estimate, smallest divisions, and sig fig formatting.</div>
-            </div>
-
-            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 print:bg-transparent">
-              <div className="font-bold text-slate-900 mb-1">2. Meniscus & Burets Technique</div>
-              <div className="text-slate-600">Explains concave meniscus physics, parallax eye alignment, and downward buret scales.</div>
-            </div>
-
-            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 print:bg-transparent">
-              <div className="font-bold text-slate-900 mb-1">3. Glassware Accuracy & Use</div>
-              <div className="text-slate-600">Critiques improper beaker precision and identifies appropriate quantitative glassware.</div>
-            </div>
-          </div>
-
-          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/30 print:bg-transparent text-xs text-slate-600">
-            <span className="font-bold text-slate-800">Teacher Comments & Feedback:</span>
-            <div className="h-10 mt-1 border-b border-dashed border-slate-300 print:border-slate-400" />
-          </div>
-
-          <div className="pt-2 flex flex-col sm:flex-row justify-between items-end gap-6 text-xs text-slate-600 font-mono">
-            <div>
-              Student Signature: _____________________________________
-            </div>
-            <div>
-              Instructor Signature: ___________________________________
-            </div>
           </div>
         </div>
       </div>

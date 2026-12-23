@@ -193,7 +193,7 @@ export const GraduatedCylinderInstrument: React.FC<GraduatedCylinderInstrumentPr
       <div className="relative w-full overflow-hidden bg-slate-50 rounded-xl border border-slate-200 p-2 flex justify-center items-center shadow-inner">
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          className="w-full max-w-[380px] h-auto"
+          className="w-full max-w-[300px] max-h-[420px] h-auto"
         >
           <defs>
             {/* Glass Cylinder Gradient */}

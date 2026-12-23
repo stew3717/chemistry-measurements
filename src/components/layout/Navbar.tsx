@@ -34,15 +34,25 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(sounds.isMuted());
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [showQuickHelp, setShowQuickHelp] = useState<boolean>(false);
-  const [showLockedNotice, setShowLockedNotice] = useState<boolean>(false);
+  const [showLockedNotice, setShowLockedNotice] = useState<'learn' | 'practice' | null>(null);
 
   const ALL_LEARN_TABS = ['concept', 'meniscus', 'sandbox', 'pitfalls'];
   const ALL_GLASSWARE = ['cylinder', 'buret', 'beaker'];
-  const exploredTabs = stats.exploredLearnTabs || ['concept'];
-  const exploredGlassware = stats.exploredGlassware || ['cylinder'];
+  const REQUIRED_PRACTICE_PROBLEMS = 5;
+  const exploredTabs = stats.exploredLearnTabs || [];
+  const exploredGlassware = stats.exploredGlassware || [];
   const isGlasswareComplete = ALL_GLASSWARE.every((g) => exploredGlassware.includes(g));
+  const isPart2Complete = exploredTabs.includes('meniscus') && isGlasswareComplete;
   const isLearnComplete = ALL_LEARN_TABS.every((t) => exploredTabs.includes(t)) && isGlasswareComplete;
-  const exploredCount = ALL_LEARN_TABS.filter((t) => exploredTabs.includes(t)).length;
+  const exploredCount = [
+    exploredTabs.includes('concept'),
+    isPart2Complete,
+    exploredTabs.includes('sandbox'),
+    exploredTabs.includes('pitfalls'),
+  ].filter(Boolean).length;
+  const practiceSolved = stats.practiceSolved || 0;
+  const isPracticeComplete = practiceSolved >= REQUIRED_PRACTICE_PROBLEMS;
+  const isNextPartsUnlocked = isLearnComplete && isPracticeComplete;
 
   const toggleMute = () => {
     const nextMute = !isMuted;
@@ -52,9 +62,19 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const handlePracticeClick = () => {
     if (!isLearnComplete) {
-      setShowLockedNotice(true);
+      setShowLockedNotice('learn');
     } else {
       setActiveModule('practice');
+    }
+  };
+
+  const handleNextPartClick = (target: 'game' | 'reflect') => {
+    if (!isLearnComplete) {
+      setShowLockedNotice('learn');
+    } else if (!isPracticeComplete) {
+      setShowLockedNotice('practice');
+    } else {
+      setActiveModule(target);
     }
   };
 
@@ -120,27 +140,46 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             <button
-              onClick={() => setActiveModule('game')}
+              onClick={() => handleNextPartClick('game')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                 activeModule === 'game'
                   ? 'bg-white text-blue-700 shadow-xs font-bold'
+                  : !isNextPartsUnlocked
+                  ? 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
+              title={!isNextPartsUnlocked ? `Locked: Solve ${REQUIRED_PRACTICE_PROBLEMS} practice problems (${Math.min(practiceSolved, REQUIRED_PRACTICE_PROBLEMS)}/${REQUIRED_PRACTICE_PROBLEMS})` : '03 Quest & Blitz'}
             >
-              <Gamepad2 className="w-3.5 h-3.5 text-purple-600" />
-              03 Quest & Blitz
+              {isNextPartsUnlocked ? (
+                <Gamepad2 className="w-3.5 h-3.5 text-purple-600" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              <span>03 Quest &amp; Blitz</span>
+              {!isNextPartsUnlocked && (
+                <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded-full ml-0.5 tabular-nums">
+                  {Math.min(practiceSolved, REQUIRED_PRACTICE_PROBLEMS)}/{REQUIRED_PRACTICE_PROBLEMS}
+                </span>
+              )}
             </button>
 
             <button
-              onClick={() => setActiveModule('reflect')}
+              onClick={() => handleNextPartClick('reflect')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                 activeModule === 'reflect'
                   ? 'bg-white text-emerald-700 shadow-xs font-bold'
+                  : !isNextPartsUnlocked
+                  ? 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
+              title={!isNextPartsUnlocked ? `Locked: Solve ${REQUIRED_PRACTICE_PROBLEMS} practice problems (${Math.min(practiceSolved, REQUIRED_PRACTICE_PROBLEMS)}/${REQUIRED_PRACTICE_PROBLEMS})` : '04 Reflection & PDF'}
             >
-              <FileText className="w-3.5 h-3.5 text-emerald-600" />
-              04 Reflection & PDF
+              {isNextPartsUnlocked ? (
+                <FileText className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              <span>04 Reflection &amp; PDF</span>
             </button>
           </nav>
 
@@ -223,7 +262,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               onClick={() => {
                 if (!isLearnComplete) {
-                  setShowLockedNotice(true);
+                  setShowLockedNotice('learn');
                 } else {
                   setActiveModule('practice');
                 }
@@ -250,28 +289,50 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <button
               onClick={() => {
-                setActiveModule('game');
+                handleNextPartClick('game');
                 setMobileMenuOpen(false);
               }}
-              className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer ${
-                activeModule === 'game' ? 'bg-blue-600 text-white font-bold' : 'text-slate-700 bg-slate-50 border border-slate-200'
+              className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-between cursor-pointer ${
+                activeModule === 'game'
+                  ? 'bg-blue-600 text-white font-bold'
+                  : !isNextPartsUnlocked
+                  ? 'text-slate-500 bg-slate-50 border border-slate-200'
+                  : 'text-slate-700 bg-slate-50 border border-slate-200'
               }`}
             >
-              <Gamepad2 className="w-4 h-4" />
-              03. Quest & Blitz
+              <div className="flex items-center gap-2">
+                {isNextPartsUnlocked ? <Gamepad2 className="w-4 h-4" /> : <Lock className="w-4 h-4 text-amber-500" />}
+                <span>03. Quest &amp; Blitz</span>
+              </div>
+              {!isNextPartsUnlocked && (
+                <span className="text-[11px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full tabular-nums">
+                  {Math.min(practiceSolved, REQUIRED_PRACTICE_PROBLEMS)}/{REQUIRED_PRACTICE_PROBLEMS}
+                </span>
+              )}
             </button>
 
             <button
               onClick={() => {
-                setActiveModule('reflect');
+                handleNextPartClick('reflect');
                 setMobileMenuOpen(false);
               }}
-              className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer ${
-                activeModule === 'reflect' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-700 bg-slate-50 border border-slate-200'
+              className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-between cursor-pointer ${
+                activeModule === 'reflect'
+                  ? 'bg-emerald-600 text-white font-bold'
+                  : !isNextPartsUnlocked
+                  ? 'text-slate-500 bg-slate-50 border border-slate-200'
+                  : 'text-slate-700 bg-slate-50 border border-slate-200'
               }`}
             >
-              <FileText className="w-4 h-4" />
-              04. Reflection & PDF
+              <div className="flex items-center gap-2">
+                {isNextPartsUnlocked ? <FileText className="w-4 h-4" /> : <Lock className="w-4 h-4 text-amber-500" />}
+                <span>04. Reflection &amp; PDF</span>
+              </div>
+              {!isNextPartsUnlocked && (
+                <span className="text-[11px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full tabular-nums">
+                  {Math.min(practiceSolved, REQUIRED_PRACTICE_PROBLEMS)}/{REQUIRED_PRACTICE_PROBLEMS}
+                </span>
+              )}
             </button>
 
             <div className="pt-2 flex items-center justify-between border-t border-slate-100 text-xs">
@@ -352,98 +413,132 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
 
-      {/* Practice Lab Locked Notice Modal */}
+      {/* Locked Notice Modal */}
       {showLockedNotice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
           <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 sm:p-7 shadow-xl relative space-y-4 text-slate-800 animate-in fade-in zoom-in duration-200">
             <button
-              onClick={() => setShowLockedNotice(false)}
+              onClick={() => setShowLockedNotice(null)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
-                <Lock className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-base text-slate-900">
-                  Practice Lab is Locked
-                </h3>
-                <p className="text-xs text-slate-500 font-medium">
-                  Review the 4 core concepts in 01 Learn first
-                </p>
-              </div>
-            </div>
+            {showLockedNotice === 'learn' ? (
+              <>
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">Practice Lab is Locked</h3>
+                    <p className="text-xs text-slate-500 font-medium">
+                      Review the 4 core concepts in 01 Learn first
+                    </p>
+                  </div>
+                </div>
 
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs text-slate-700 leading-relaxed">
-              <p>
-                To ensure you're prepared for experimental measurement, please look through all <strong>4 parts</strong> in module <strong>01 Learn</strong>:
-              </p>
-              <div className="space-y-1.5 pt-1">
-                {[
-                  {
-                    id: 'concept',
-                    label: '1. The Fundamental Rule',
-                    done: exploredTabs.includes('concept'),
-                  },
-                  {
-                    id: 'meniscus',
-                    label: `2. Meniscus, Burets & Beakers (${exploredGlassware.length}/3 glassware viewed)`,
-                    done: exploredTabs.includes('meniscus') && isGlasswareComplete,
-                  },
-                  {
-                    id: 'sandbox',
-                    label: '3. Interactive Sandbox',
-                    done: exploredTabs.includes('sandbox'),
-                  },
-                  {
-                    id: 'pitfalls',
-                    label: '4. Common Pitfalls & Zeros',
-                    done: exploredTabs.includes('pitfalls'),
-                  },
-                ].map((part) => {
-                  const done = part.done;
-                  return (
-                    <div key={part.id} className="flex items-center justify-between text-xs py-0.5">
-                      <span className={done ? 'text-slate-800 font-medium' : 'text-slate-500'}>
-                        {part.label}
-                      </span>
-                      {done ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                          <CheckCircle2 className="w-3 h-3" />
-                          Done
+                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs text-slate-700 leading-relaxed">
+                  <p>
+                    Complete all <strong>4 interactive parts</strong> in <strong>01 Learn</strong> to unlock the Practice Lab:
+                  </p>
+                  <div className="space-y-1.5 pt-1">
+                    {[
+                      { id: 'concept', label: '1. Fundamental Rule', done: exploredTabs.includes('concept') },
+                      {
+                        id: 'meniscus',
+                        label: `2. Meniscus & Glassware (${exploredGlassware.length}/3 done)`,
+                        done: exploredTabs.includes('meniscus') && isGlasswareComplete,
+                      },
+                      { id: 'sandbox', label: '3. Interactive Sandbox', done: exploredTabs.includes('sandbox') },
+                      { id: 'pitfalls', label: '4. Common Pitfalls', done: exploredTabs.includes('pitfalls') },
+                    ].map((part) => (
+                      <div key={part.id} className="flex items-center justify-between text-xs py-0.5">
+                        <span className={part.done ? 'text-slate-800 font-medium' : 'text-slate-500'}>
+                          {part.label}
                         </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-amber-700 font-semibold text-[11px] bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                          Pending
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                        {part.done ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Done
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-amber-700 font-semibold text-[11px] bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                            Pending
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
-            <div className="flex gap-2.5 pt-1">
-              <button
-                onClick={() => {
-                  setShowLockedNotice(false);
-                  setActiveModule('learn');
-                }}
-                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-              >
-                <span>Go to 01 Learn ({exploredCount}/4)</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setShowLockedNotice(false)}
-                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
+                <div className="flex gap-2.5 pt-1">
+                  <button
+                    onClick={() => {
+                      setShowLockedNotice(null);
+                      setActiveModule('learn');
+                    }}
+                    className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+                  >
+                    <span>Go to 01 Learn ({exploredCount}/4)</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setShowLockedNotice(null)}
+                    className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">Complete 5 Practice Problems First</h3>
+                    <p className="text-xs text-slate-500 font-medium">
+                      Unlocks 03 Quest &amp; Blitz and 04 Reflection
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs text-slate-700 leading-relaxed">
+                  <p>
+                    Solve <strong>{REQUIRED_PRACTICE_PROBLEMS} problems</strong> correctly in{' '}
+                    <strong>02 Practice Lab</strong> to unlock the next sections. You can continue practicing for as
+                    long as you like after that!
+                  </p>
+                  <div className="pt-1 flex items-center justify-between font-medium">
+                    <span className="text-slate-600">Progress:</span>
+                    <span className="font-mono tabular-nums font-bold text-amber-800">
+                      {Math.min(practiceSolved, REQUIRED_PRACTICE_PROBLEMS)} of {REQUIRED_PRACTICE_PROBLEMS} solved
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex gap-2.5 pt-1">
+                  <button
+                    onClick={() => {
+                      setShowLockedNotice(null);
+                      setActiveModule('practice');
+                    }}
+                    className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+                  >
+                    <span>Go to 02 Practice Lab</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setShowLockedNotice(null)}
+                    className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

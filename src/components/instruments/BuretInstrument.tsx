@@ -185,10 +185,13 @@ export const BuretInstrument: React.FC<BuretInstrumentProps> = ({
       )}
 
       {/* Main Visual Workspace */}
-      <div className="w-full flex flex-col lg:flex-row items-center justify-center gap-4 bg-slate-50 rounded-2xl p-4 border border-slate-200 relative">
+      <div className="w-full flex flex-col xl:flex-row items-center justify-center gap-3 bg-slate-50 rounded-2xl p-3 border border-slate-200 relative">
         {/* Left/Center: Buret Stand & Glassware */}
-        <div className="relative flex items-center justify-center">
-          <svg width={svgWidth} height={svgHeight} viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="drop-shadow-sm">
+        <div className="relative flex items-center justify-center w-full xl:w-auto">
+          <svg
+            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+            className="w-full max-w-[290px] max-h-[420px] h-auto drop-shadow-sm"
+          >
             <defs>
               <linearGradient id="buretGlass" x1="0%" y1="0%" x2="100%" y2="0%">
                 <stop offset="0%" stopColor="#cbd5e1" stopOpacity="0.4" />
@@ -364,15 +367,15 @@ export const BuretInstrument: React.FC<BuretInstrumentProps> = ({
 
         {/* Right Column: High-Magnification Precision Loupe */}
         {zoomEnabled && (
-          <div className="w-full max-w-[340px] bg-white rounded-2xl p-5 border-2 border-blue-300 shadow-md flex flex-col items-center">
-            <div className="text-xs font-bold text-blue-900 uppercase tracking-wider mb-2 flex items-center gap-1.5 self-start">
-              <ZoomIn className="w-4 h-4 text-blue-600" />
-              Meniscus Precision Loupe (0.1 mL marks)
+          <div className="w-full max-w-[270px] bg-white rounded-2xl p-3.5 border-2 border-blue-300 shadow-sm flex flex-col items-center shrink-0">
+            <div className="text-[11px] font-bold text-blue-900 uppercase tracking-wider mb-1.5 flex items-center gap-1.5 self-start">
+              <ZoomIn className="w-3.5 h-3.5 text-blue-600" />
+              Meniscus Loupe (0.1 mL)
             </div>
 
             {/* Zoomed SVG Section */}
-            <div className="w-full bg-slate-50 rounded-xl border border-slate-200 p-2 overflow-hidden flex justify-center">
-              <svg width={280} height={260} viewBox="0 0 280 260">
+            <div className="w-full bg-slate-50 rounded-xl border border-slate-200 p-1.5 overflow-hidden flex justify-center">
+              <svg viewBox="0 0 280 260" className="w-full max-w-[230px] max-h-[220px] h-auto">
                 <defs>
                   <linearGradient id="loupeLiquid" x1="0%" y1="0%" x2="100%" y2="0%">
                     <stop offset="0%" stopColor={liquidColor} stopOpacity="0.8" />

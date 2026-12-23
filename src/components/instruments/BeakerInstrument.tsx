@@ -154,9 +154,12 @@ export const BeakerInstrument: React.FC<BeakerInstrumentProps> = ({
       )}
 
       {/* SVG Workspace */}
-      <div className="w-full flex flex-col lg:flex-row items-center justify-center gap-4 bg-slate-50 rounded-2xl p-4 border border-slate-200 relative">
-        <div className="relative flex items-center justify-center">
-          <svg width={svgWidth} height={svgHeight} viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="drop-shadow-sm">
+      <div className="w-full flex flex-col xl:flex-row items-center justify-center gap-3 bg-slate-50 rounded-2xl p-3 border border-slate-200 relative">
+        <div className="relative flex items-center justify-center w-full xl:w-auto">
+          <svg
+            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+            className="w-full max-w-[300px] max-h-[380px] h-auto drop-shadow-sm"
+          >
             <defs>
               <linearGradient id="beakerGlass" x1="0%" y1="0%" x2="100%" y2="0%">
                 <stop offset="0%" stopColor="#cbd5e1" stopOpacity="0.45" />
@@ -305,15 +308,15 @@ export const BeakerInstrument: React.FC<BeakerInstrumentProps> = ({
 
         {/* Right Column: Zoom Loupe */}
         {zoomEnabled && (
-          <div className="w-full max-w-[340px] bg-white rounded-2xl p-5 border-2 border-emerald-300 shadow-md flex flex-col items-center">
-            <div className="text-xs font-bold text-emerald-900 uppercase tracking-wider mb-2 flex items-center gap-1.5 self-start">
-              <ZoomIn className="w-4 h-4 text-emerald-600" />
-              Meniscus Loupe ({divisionStep} mL Marks)
+          <div className="w-full max-w-[270px] bg-white rounded-2xl p-3.5 border-2 border-emerald-300 shadow-sm flex flex-col items-center shrink-0">
+            <div className="text-[11px] font-bold text-emerald-900 uppercase tracking-wider mb-1.5 flex items-center gap-1.5 self-start">
+              <ZoomIn className="w-3.5 h-3.5 text-emerald-600" />
+              Meniscus Loupe ({divisionStep} mL)
             </div>
 
             {/* Loupe Graphic */}
-            <div className="w-full bg-slate-50 rounded-xl border border-slate-200 p-2 overflow-hidden flex justify-center">
-              <svg width={280} height={240} viewBox="0 0 280 240">
+            <div className="w-full bg-slate-50 rounded-xl border border-slate-200 p-1.5 overflow-hidden flex justify-center">
+              <svg viewBox="0 0 280 240" className="w-full max-w-[230px] max-h-[210px] h-auto">
                 <defs>
                   <linearGradient id="beakerLoupeLiquid" x1="0%" y1="0%" x2="100%" y2="0%">
                     <stop offset="0%" stopColor={liquidColor} stopOpacity="0.8" />

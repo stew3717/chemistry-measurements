@@ -73,6 +73,16 @@ export interface StudentStats {
   recentMistakes: string[];
   exploredLearnTabs?: string[];
   exploredGlassware?: string[];
+  practiceSolved?: number;
+  practiceAttempts?: number;
+  practiceFirstTry?: number;
+  questSolved?: number;
+  questXpEarned?: number;
+  blitzSolved?: number;
+  blitzBestScore?: number;
+  blitzBestStreak?: number;
+  blitzRounds?: number;
+  spotErrorSolved?: number;
 }
 
 export interface SpotErrorProblem {

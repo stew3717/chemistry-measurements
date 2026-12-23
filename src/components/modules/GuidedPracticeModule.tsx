@@ -14,17 +14,29 @@ import {
   Lightbulb,
   Award,
   AlertCircle,
+  ArrowRight,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface GuidedPracticeModuleProps {
   stats: StudentStats;
   onUpdateStats: (newStats: StudentStats) => void;
+  onGoToQuest?: () => void;
+  onGoToReflection?: () => void;
 }
 
-export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stats, onUpdateStats }) => {
+const REQUIRED_PRACTICE_PROBLEMS = 5;
+
+export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({
+  stats,
+  onUpdateStats,
+  onGoToQuest,
+  onGoToReflection,
+}) => {
   const [problemIndex, setProblemIndex] = useState(0);
   const [problems, setProblems] = useState<PracticeProblem[]>(GUIDED_PRACTICE_PROBLEMS);
+  const [solvedIds, setSolvedIds] = useState<string[]>([]);
+  const [currentAttempts, setCurrentAttempts] = useState<number>(0);
 
   // Student inputs: Just smallest marked division & full scientific measurement!
   const [userSmallestDiv, setUserSmallestDiv] = useState('');
@@ -41,6 +53,9 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
   });
 
   const currentProblem = problems[problemIndex] || problems[0];
+  const practiceSolved = stats.practiceSolved || 0;
+  const isPracticeGoalMet = practiceSolved >= REQUIRED_PRACTICE_PROBLEMS;
+  const goalPercent = Math.min(100, Math.round((practiceSolved / REQUIRED_PRACTICE_PROBLEMS) * 100));
 
   const handleResetForm = () => {
     setUserSmallestDiv('');
@@ -51,6 +66,7 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
     setActiveHint('');
     setSubFeedback({ divOk: true, valOk: true });
     setShowHint(false);
+    setCurrentAttempts(0);
   };
 
   const handleSelectProblem = (idx: number) => {
@@ -116,9 +132,16 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
     const isValNear = Math.abs(parsedVal - expectedVal) <= allowedDiff;
 
     // RULE 2: If incorrect, do NOT give the correct answer right away. Give a hint and let them try again!
+    const nextAttemptCount = currentAttempts + 1;
+    const isAlreadySolved = solvedIds.includes(currentProblem.id);
+
     if (!isDivCorrect) {
       sounds.playIncorrect();
       setSubmissionState('incorrect');
+      setCurrentAttempts(nextAttemptCount);
+      if (!isAlreadySolved) {
+        onUpdateStats({ ...stats, practiceAttempts: (stats.practiceAttempts || 0) + 1 });
+      }
 
       let divHint = '';
       if (currentProblem.instrumentType === 'ruler') {
@@ -148,6 +171,10 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
     if (!isDecimalCountCorrect) {
       sounds.playIncorrect();
       setSubmissionState('incorrect');
+      setCurrentAttempts(nextAttemptCount);
+      if (!isAlreadySolved) {
+        onUpdateStats({ ...stats, practiceAttempts: (stats.practiceAttempts || 0) + 1 });
+      }
 
       let decimalHint = '';
       if (enteredDecimals < decPlaces) {
@@ -169,6 +196,10 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
     if (!isValNear) {
       sounds.playIncorrect();
       setSubmissionState('incorrect');
+      setCurrentAttempts(nextAttemptCount);
+      if (!isAlreadySolved) {
+        onUpdateStats({ ...stats, practiceAttempts: (stats.practiceAttempts || 0) + 1 });
+      }
 
       let valHint = '';
       if (currentProblem.instrumentType === 'buret') {
@@ -200,24 +231,33 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
       }).`
     );
 
-    // Update XP & Stats
-    const newBadges = [...stats.badges];
-    const firstDigitBadge = newBadges.find((b) => b.id === 'first_digit');
-    if (firstDigitBadge && !firstDigitBadge.unlocked) {
-      firstDigitBadge.unlocked = true;
+    // Update XP & Stats (only count a problem once toward practiceSolved / attempts)
+    if (!isAlreadySolved) {
+      const wasFirstTry = currentAttempts === 0;
+      setSolvedIds((prev) => [...prev, currentProblem.id]);
+
+      const newBadges = [...stats.badges];
+      const firstDigitBadge = newBadges.find((b) => b.id === 'first_digit');
+      if (firstDigitBadge && !firstDigitBadge.unlocked) {
+        firstDigitBadge.unlocked = true;
+      }
+
+      const updatedStreak = stats.currentStreak + 1;
+      const updatedBestStreak = Math.max(updatedStreak, stats.bestStreak);
+
+      onUpdateStats({
+        ...stats,
+        totalSolved: stats.totalSolved + 1,
+        correctFirstTry: stats.correctFirstTry + (wasFirstTry ? 1 : 0),
+        xp: stats.xp + 25,
+        currentStreak: updatedStreak,
+        bestStreak: updatedBestStreak,
+        badges: newBadges,
+        practiceSolved: (stats.practiceSolved || 0) + 1,
+        practiceAttempts: (stats.practiceAttempts || 0) + 1,
+        practiceFirstTry: (stats.practiceFirstTry || 0) + (wasFirstTry ? 1 : 0),
+      });
     }
-
-    const updatedStreak = stats.currentStreak + 1;
-    const updatedBestStreak = Math.max(updatedStreak, stats.bestStreak);
-
-    onUpdateStats({
-      ...stats,
-      totalSolved: stats.totalSolved + 1,
-      xp: stats.xp + 25,
-      currentStreak: updatedStreak,
-      bestStreak: updatedBestStreak,
-      badges: newBadges,
-    });
 
     confetti({
       particleCount: 40,
@@ -282,8 +322,70 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
         </div>
       </div>
 
+      {/* Practice Unlock Progress / Move-On Choice Bar */}
+      {isPracticeGoalMet ? (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 text-sm font-bold text-emerald-900">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                Practice goal complete ({practiceSolved} solved) — you&apos;ve unlocked the next parts!
+              </span>
+            </div>
+            <p className="text-xs text-emerald-800">
+              Do more practice problems here if you want, or move on to <strong>03 Quest &amp; Blitz</strong> or{' '}
+              <strong>04 Reflection</strong>.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              onClick={handleGenerateCustom}
+              className="px-3.5 py-2 bg-white hover:bg-emerald-100/60 text-emerald-900 border border-emerald-300 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              More Practice
+            </button>
+            {onGoToQuest && (
+              <button
+                onClick={onGoToQuest}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>Move On: Quest &amp; Blitz</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onGoToReflection && (
+              <button
+                onClick={onGoToReflection}
+                className="px-3.5 py-2 text-emerald-800 hover:text-emerald-950 text-xs font-semibold underline underline-offset-2 cursor-pointer whitespace-nowrap"
+              >
+                Skip to Reflection
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-2xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm text-slate-700">
+            Solve <strong className="text-slate-900">{REQUIRED_PRACTICE_PROBLEMS - practiceSolved} more</strong>{' '}
+            practice problem{REQUIRED_PRACTICE_PROBLEMS - practiceSolved === 1 ? '' : 's'} to unlock{' '}
+            <strong>03 Quest &amp; Blitz</strong> and <strong>04 Reflection</strong>.
+          </div>
+          <div className="flex items-center gap-3 shrink-0 min-w-[180px]">
+            <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-600 rounded-full transition-all duration-300"
+                style={{ width: `${goalPercent}%` }}
+              />
+            </div>
+            <span className="text-xs font-mono font-bold text-slate-700 tabular-nums">
+              {practiceSolved}/{REQUIRED_PRACTICE_PROBLEMS}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Main Grid: Instrument on Left, Interactive Question Input on Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Visual Instrument */}
         <div className="lg:col-span-7 space-y-4">
           {currentProblem.instrumentType === 'ruler' && (
@@ -332,7 +434,7 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
         </div>
 
         {/* Right Column: Clean 2-Question Form */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+        <div className="lg:col-span-5 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="border-b border-slate-100 pb-3">
               <span className="text-xs uppercase tracking-wider font-bold text-slate-500">Laboratory Data Entry</span>
@@ -497,13 +599,24 @@ export const GuidedPracticeModule: React.FC<GuidedPracticeModuleProps> = ({ stat
                     {currentProblem.explanation}
                   </div>
 
-                  <button
-                    onClick={handleNextProblem}
-                    className="mt-3 w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-                  >
-                    <span>Continue to Next Problem</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                  <div className="mt-3 flex flex-col sm:flex-row gap-2">
+                    <button
+                      onClick={handleNextProblem}
+                      className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+                    >
+                      <span>{isPracticeGoalMet ? 'More Practice' : 'Continue to Next Problem'}</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    {isPracticeGoalMet && onGoToQuest && (
+                      <button
+                        onClick={onGoToQuest}
+                        className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+                      >
+                        <span>Move On: Quest &amp; Blitz</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </>
               )}
             </div>

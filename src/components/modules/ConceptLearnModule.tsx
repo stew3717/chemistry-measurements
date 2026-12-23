@@ -1,27 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { RulerInstrument } from '../instruments/RulerInstrument';
 import { GraduatedCylinderInstrument } from '../instruments/GraduatedCylinderInstrument';
 import { BuretInstrument } from '../instruments/BuretInstrument';
 import { BeakerInstrument } from '../instruments/BeakerInstrument';
 import { StudentStats } from '../../types/measurement';
-import {
-  BookOpen,
-  Sparkles,
-  CheckCircle2,
-  AlertCircle,
-  Eye,
-  ArrowRight,
-  ArrowLeft,
-  Sliders,
-  Scale,
-  FlaskConical,
-  Ruler,
-  Droplets,
-  ArrowDown,
-  Lock,
-  Check,
-  X,
-} from 'lucide-react';
+import { sounds } from '../../utils/audio';
+import { ArrowRight, ArrowLeft, Lock, Check, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface ConceptLearnModuleProps {
   stats: StudentStats;
@@ -29,1708 +13,1236 @@ interface ConceptLearnModuleProps {
   onStartPractice: () => void;
 }
 
+const ALL_LEARN_TABS = ['concept', 'meniscus', 'sandbox', 'pitfalls'] as const;
+type LearnTabType = (typeof ALL_LEARN_TABS)[number];
+
+const ALL_GLASSWARE = ['cylinder', 'buret', 'beaker'] as const;
+type GlasswareType = (typeof ALL_GLASSWARE)[number];
+
+const GLASSWARE_LABELS: Record<GlasswareType, string> = {
+  cylinder: 'Cylinder',
+  buret: 'Buret',
+  beaker: 'Beaker',
+};
+
+const GLASSWARE_QUIZ: Record<
+  GlasswareType,
+  {
+    prompt: string;
+    options: { value: string; correct: boolean; hint: string }[];
+  }
+> = {
+  cylinder: {
+    prompt: 'The bottom of the curve is between 45 and 46 mL. Which reading follows the rule?',
+    options: [
+      { value: '45 mL', correct: false, hint: 'Don’t stop at the line—add 1 estimated digit.' },
+      { value: '45.6 mL', correct: true, hint: '' },
+      { value: '45.62 mL', correct: false, hint: '1 mL marks only allow 1 decimal place (tenths).' },
+    ],
+  },
+  buret: {
+    prompt: 'The curve sits halfway between 24.3 and 24.4 mL. Count down from the top:',
+    options: [
+      { value: '25.65 mL', correct: false, hint: 'Too far—remember 24 is above and 25 is below.' },
+      { value: '24.3 mL', correct: false, hint: 'Add 1 estimated digit (hundredths place).' },
+      { value: '24.35 mL', correct: true, hint: '' },
+    ],
+  },
+  beaker: {
+    prompt: 'The water is past 125 mL toward 150 mL. Which reading fits a beaker?',
+    options: [
+      { value: '135.00 mL', correct: false, hint: 'Beakers cannot be read to hundredths.' },
+      { value: '≈ 135 mL', correct: true, hint: '' },
+      { value: '135.4 mL', correct: false, hint: 'Wide 25 mL marks don’t allow decimal places.' },
+    ],
+  },
+};
+
+const PITFALLS = [
+  {
+    id: 'zero',
+    title: 'Ends right on 5 (0.1 cm marks)',
+    options: ['5 cm', '5.00 cm'] as const,
+    answer: '5.00 cm',
+    hint: '0.1 cm marks still need hundredths—keep the trailing zeros.',
+    takeaway: 'Keep trailing zeros to show precision.',
+  },
+  {
+    id: 'digits',
+    title: 'Between 42 and 43 (1 mL marks)',
+    options: ['42.63 mL', '42.6 mL'] as const,
+    answer: '42.6 mL',
+    hint: 'Only estimate one digit past the smallest line.',
+    takeaway: 'Stop at one estimated digit.',
+  },
+  {
+    id: 'buret',
+    title: 'Buret between 18 and 19',
+    options: ['19.65 mL', '18.35 mL'] as const,
+    answer: '18.35 mL',
+    hint: 'Burets count down from 0 at the top—start at 18.',
+    takeaway: 'Count downward on a buret.',
+  },
+  {
+    id: 'beaker',
+    title: 'Beaker with 25 mL marks',
+    options: ['125.40 mL', '≈ 125 mL'] as const,
+    answer: '≈ 125 mL',
+    hint: 'Wide marks only give rough whole-number estimates.',
+    takeaway: 'Beakers are approximate only (±5%).',
+  },
+];
+
 export const ConceptLearnModule: React.FC<ConceptLearnModuleProps> = ({
   stats,
   onUpdateStats,
   onStartPractice,
 }) => {
-  const [activeTab, setActiveTab] = useState<'concept' | 'meniscus' | 'sandbox' | 'pitfalls'>('concept');
+  const exploredTabs = stats.exploredLearnTabs || [];
+  const exploredGlassware = stats.exploredGlassware || [];
 
-  const ALL_LEARN_TABS = ['concept', 'meniscus', 'sandbox', 'pitfalls'] as const;
-  type LearnTabType = (typeof ALL_LEARN_TABS)[number];
+  const isPart1Done = exploredTabs.includes('concept');
+  const isGlasswareDone = ALL_GLASSWARE.every((g) => exploredGlassware.includes(g));
+  const isPart2Done = exploredTabs.includes('meniscus') && isGlasswareDone;
+  const isPart3Done = exploredTabs.includes('sandbox');
+  const isPart4Done = exploredTabs.includes('pitfalls');
+  const isLearnComplete = isPart1Done && isPart2Done && isPart3Done && isPart4Done;
 
-  const ALL_GLASSWARE = ['cylinder', 'buret', 'beaker'] as const;
-  type GlasswareType = (typeof ALL_GLASSWARE)[number];
+  const completedCount = [isPart1Done, isPart2Done, isPart3Done, isPart4Done].filter(Boolean).length;
 
-  const exploredTabs = stats.exploredLearnTabs || ['concept'];
-  const exploredGlassware = stats.exploredGlassware || ['cylinder'];
-  const isGlasswareComplete = ALL_GLASSWARE.every((g) => exploredGlassware.includes(g));
-  const isPart2Complete = exploredTabs.includes('meniscus') && isGlasswareComplete;
-  const isLearnComplete = ALL_LEARN_TABS.every((t) => exploredTabs.includes(t)) && isGlasswareComplete;
-  const exploredCount = [
-    exploredTabs.includes('concept'),
-    isPart2Complete,
-    exploredTabs.includes('sandbox'),
-    exploredTabs.includes('pitfalls'),
-  ].filter(Boolean).length;
+  const initialTab: LearnTabType = !isPart1Done
+    ? 'concept'
+    : !isPart2Done
+    ? 'meniscus'
+    : !isPart3Done
+    ? 'sandbox'
+    : 'pitfalls';
 
-  const [glasswareLockedNotice, setGlasswareLockedNotice] = useState(false);
+  const [activeTab, setActiveTab] = useState<LearnTabType>(initialTab);
+  const [lockMessage, setLockMessage] = useState<string>('');
 
-  // Track initial tab and glassware on mount
-  useEffect(() => {
-    const currentTabs = stats.exploredLearnTabs || [];
-    const currentGlass = stats.exploredGlassware || [];
-    let updated = false;
-    let newTabs = [...currentTabs];
-    let newGlass = [...currentGlass];
+  // Part 1 interactive state
+  const [p1DigitDone, setP1DigitDone] = useState<boolean>(isPart1Done);
+  const [p1DigitHint, setP1DigitHint] = useState<string>('');
+  const [p1RulerDone, setP1RulerDone] = useState<boolean>(isPart1Done);
+  const [p1RulerHint, setP1RulerHint] = useState<string>('');
 
-    if (!newTabs.includes('concept')) {
-      newTabs.push('concept');
-      updated = true;
-    }
-    if (!newGlass.includes('cylinder')) {
-      newGlass.push('cylinder');
-      updated = true;
-    }
+  // Part 2 interactive state (starts off eye level so students actually align it)
+  const initialGlassware: GlasswareType =
+    ALL_GLASSWARE.find((g) => !exploredGlassware.includes(g)) || 'cylinder';
+  const [meniscusGlassware, setMeniscusGlassware] = useState<GlasswareType>(initialGlassware);
+  const [parallaxAngle, setParallaxAngle] = useState<'eye_level' | 'from_above' | 'from_below'>(
+    exploredGlassware.includes('cylinder') ? 'eye_level' : 'from_above'
+  );
+  const [glasswareHint, setGlasswareHint] = useState<string>('');
+  const [showCompareTable, setShowCompareTable] = useState<boolean>(false);
 
-    if (updated) {
-      onUpdateStats({
-        ...stats,
-        exploredLearnTabs: newTabs,
-        exploredGlassware: newGlass,
-      });
-    }
-  }, []);
-
-  const handleTabChange = (tab: LearnTabType) => {
-    // If trying to go to sandbox or pitfalls before Part 2 is complete, block and show notice
-    if ((tab === 'sandbox' || tab === 'pitfalls') && !isPart2Complete) {
-      setGlasswareLockedNotice(true);
-      return;
-    }
-
-    setActiveTab(tab);
-    const current = stats.exploredLearnTabs || [];
-    if (!current.includes(tab)) {
-      onUpdateStats({ ...stats, exploredLearnTabs: [...current, tab] });
-    }
-  };
-
-  const handleGlasswareSelect = (gw: GlasswareType) => {
-    setMeniscusGlassware(gw);
-    const current = stats.exploredGlassware || [];
-    if (!current.includes(gw)) {
-      const nextGlass = [...current, gw];
-      onUpdateStats({
-        ...stats,
-        exploredGlassware: nextGlass,
-      });
-    }
-  };
-
-  // Sandbox state
+  // Part 3 interactive state
   const [sandboxInstrument, setSandboxInstrument] = useState<'ruler' | 'cylinder' | 'buret' | 'beaker'>('ruler');
   const [rulerType, setRulerType] = useState<'fine_1mm' | 'coarse_1cm'>('fine_1mm');
   const [sandboxRulerLength, setSandboxRulerLength] = useState<number>(4.73);
-
   const [cylinderType, setCylinderType] = useState<'100mL' | '10mL'>('100mL');
   const [sandboxCylinderVolume, setSandboxCylinderVolume] = useState<number>(36.7);
-
   const [sandboxBuretReading, setSandboxBuretReading] = useState<number>(24.35);
   const [sandboxBeakerVolume, setSandboxBeakerVolume] = useState<number>(135);
   const [sandboxBeakerType, setSandboxBeakerType] = useState<'100mL' | '250mL'>('250mL');
+  const [sbRulerGoal, setSbRulerGoal] = useState<boolean>(isPart3Done);
+  const [sbBuretGoal, setSbBuretGoal] = useState<boolean>(isPart3Done);
 
-  // Meniscus tab sub-view
-  const [meniscusGlassware, setMeniscusGlassware] = useState<'cylinder' | 'buret' | 'beaker'>('cylinder');
-  const [parallaxAngle, setParallaxAngle] = useState<'eye_level' | 'from_above' | 'from_below'>('eye_level');
+  // Part 4 interactive state
+  const [pitfallSolved, setPitfallSolved] = useState<Record<string, boolean>>(() =>
+    isPart4Done ? Object.fromEntries(PITFALLS.map((p) => [p.id, true])) : {}
+  );
+  const [pitfallHints, setPitfallHints] = useState<Record<string, string>>({});
 
-  // Calculation helpers for sandbox
-  const getRulerBreakdown = () => {
-    const isFine = rulerType === 'fine_1mm';
-    const smallestDiv = isFine ? 0.1 : 1.0;
-    const formatted = sandboxRulerLength.toFixed(isFine ? 2 : 1);
-    const certainPart = formatted.slice(0, -1);
-    const uncertainPart = formatted.slice(-1);
-    return {
-      smallestDiv,
-      formatted,
-      certainPart,
-      uncertainPart,
-      unit: 'cm',
-      decimalPlaces: isFine ? 2 : 1,
-      explanation: isFine
-        ? 'Markings are every 0.1 cm (1 mm). The digits in whole cm and tenths are CERTAIN. You estimate the hundredths digit (0.01 cm).'
-        : 'Markings are every 1 cm. The whole cm digit is CERTAIN. You estimate the tenths digit (0.1 cm).',
-    };
+  const markTabComplete = (tab: LearnTabType, extraGlassware?: GlasswareType) => {
+    const currentTabs = stats.exploredLearnTabs || [];
+    const currentGlass = stats.exploredGlassware || [];
+    const nextTabs = currentTabs.includes(tab) ? currentTabs : [...currentTabs, tab];
+    const nextGlass =
+      extraGlassware && !currentGlass.includes(extraGlassware)
+        ? [...currentGlass, extraGlassware]
+        : currentGlass;
+
+    onUpdateStats({
+      ...stats,
+      exploredLearnTabs: nextTabs,
+      exploredGlassware: nextGlass,
+    });
   };
 
-  const getCylinderBreakdown = () => {
-    const is10 = cylinderType === '10mL';
-    const smallestDiv = is10 ? 0.1 : 1.0;
-    const formatted = sandboxCylinderVolume.toFixed(is10 ? 2 : 1);
-    const certainPart = formatted.slice(0, -1);
-    const uncertainPart = formatted.slice(-1);
+  const markGlasswareComplete = (gw: GlasswareType) => {
+    const currentGlass = stats.exploredGlassware || [];
+    const nextGlass = currentGlass.includes(gw) ? currentGlass : [...currentGlass, gw];
+    const currentTabs = stats.exploredLearnTabs || [];
+    const allDone = ALL_GLASSWARE.every((g) => nextGlass.includes(g));
+    const nextTabs = allDone && !currentTabs.includes('meniscus') ? [...currentTabs, 'meniscus'] : currentTabs;
+
+    onUpdateStats({
+      ...stats,
+      exploredLearnTabs: nextTabs,
+      exploredGlassware: nextGlass,
+    });
+  };
+
+  const isTabUnlocked = (tab: LearnTabType): boolean => {
+    if (tab === 'concept') return true;
+    if (tab === 'meniscus') return isPart1Done;
+    if (tab === 'sandbox') return isPart1Done && isPart2Done;
+    return isPart1Done && isPart2Done && isPart3Done;
+  };
+
+  const handleTabClick = (tab: LearnTabType) => {
+    if (!isTabUnlocked(tab)) {
+      const needed =
+        tab === 'meniscus' ? 'Part 1' : tab === 'sandbox' ? 'Part 2 (all 3 glassware)' : 'Part 3';
+      setLockMessage(`Finish ${needed} first to unlock this step.`);
+      return;
+    }
+    setLockMessage('');
+    setActiveTab(tab);
+  };
+
+  // Part 1 handlers
+  const handleP1DigitPick = (digit: '4' | '7' | '3') => {
+    if (p1DigitDone) return;
+    if (digit === '3') {
+      sounds.playCorrect();
+      setP1DigitDone(true);
+      setP1DigitHint('');
+      if (p1RulerDone) markTabComplete('concept');
+    } else {
+      sounds.playIncorrect();
+      setP1DigitHint(
+        digit === '4'
+          ? '4 is marked directly on the ruler. Look for the digit between lines.'
+          : '7 is also marked on the 0.1 cm line. Look at the last digit.'
+      );
+    }
+  };
+
+  const handleP1RulerPick = (choice: '4 cm' | '4.7 cm' | '4.73 cm') => {
+    if (p1RulerDone) return;
+    if (choice === '4.7 cm') {
+      sounds.playCorrect();
+      setP1RulerDone(true);
+      setP1RulerHint('');
+      if (p1DigitDone) markTabComplete('concept');
+    } else {
+      sounds.playIncorrect();
+      setP1RulerHint(
+        choice === '4 cm'
+          ? 'Too few digits—add 1 estimated digit past the 1 cm marks.'
+          : 'Too many digits—1 cm marks only allow 1 decimal place.'
+      );
+    }
+  };
+
+  // Part 2 handlers
+  const handleGlasswareTab = (gw: GlasswareType) => {
+    setMeniscusGlassware(gw);
+    setGlasswareHint('');
+  };
+
+  const handleGlasswareQuiz = (gw: GlasswareType, value: string, correct: boolean, hint: string) => {
+    if (exploredGlassware.includes(gw)) return;
+    if (gw === 'cylinder' && parallaxAngle !== 'eye_level') {
+      sounds.playIncorrect();
+      setGlasswareHint('First switch the view above to Eye Level.');
+      return;
+    }
+    if (correct) {
+      sounds.playCorrect();
+      setGlasswareHint('');
+      markGlasswareComplete(gw);
+    } else {
+      sounds.playIncorrect();
+      setGlasswareHint(hint);
+    }
+  };
+
+  // Part 3 handlers
+  const handleRulerChange = (val: number) => {
+    setSandboxRulerLength(val);
+    if (!sbRulerGoal && val >= 6.0 && val <= 6.5) {
+      sounds.playCorrect();
+      setSbRulerGoal(true);
+      if (sbBuretGoal) markTabComplete('sandbox');
+    }
+  };
+
+  const handleBuretChange = (val: number) => {
+    setSandboxBuretReading(val);
+    if (!sbBuretGoal && val >= 30.0) {
+      sounds.playCorrect();
+      setSbBuretGoal(true);
+      if (sbRulerGoal) markTabComplete('sandbox');
+    }
+  };
+
+  // Part 4 handler
+  const handlePitfallPick = (id: string, chosen: string, answer: string, hint: string) => {
+    if (pitfallSolved[id]) return;
+    if (chosen === answer) {
+      sounds.playCorrect();
+      const next = { ...pitfallSolved, [id]: true };
+      setPitfallSolved(next);
+      setPitfallHints((prev) => ({ ...prev, [id]: '' }));
+      if (PITFALLS.every((p) => next[p.id])) {
+        markTabComplete('pitfalls');
+      }
+    } else {
+      sounds.playIncorrect();
+      setPitfallHints((prev) => ({ ...prev, [id]: hint }));
+    }
+  };
+
+  const getSandboxBreakdown = () => {
+    if (sandboxInstrument === 'ruler') {
+      const isFine = rulerType === 'fine_1mm';
+      const formatted = sandboxRulerLength.toFixed(isFine ? 2 : 1);
+      return {
+        smallestMark: isFine ? '0.1 cm' : '1 cm',
+        prefix: '',
+        certainDisplay: formatted.slice(0, -1),
+        uncertainDisplay: formatted.slice(-1),
+        unit: 'cm',
+      };
+    }
+    if (sandboxInstrument === 'cylinder') {
+      const is10 = cylinderType === '10mL';
+      const formatted = sandboxCylinderVolume.toFixed(is10 ? 2 : 1);
+      return {
+        smallestMark: is10 ? '0.1 mL' : '1 mL',
+        prefix: '',
+        certainDisplay: formatted.slice(0, -1),
+        uncertainDisplay: formatted.slice(-1),
+        unit: 'mL',
+      };
+    }
+    if (sandboxInstrument === 'buret') {
+      const formatted = sandboxBuretReading.toFixed(2);
+      return {
+        smallestMark: '0.1 mL',
+        prefix: '',
+        certainDisplay: formatted.slice(0, -1),
+        uncertainDisplay: formatted.slice(-1),
+        unit: 'mL',
+      };
+    }
+    const step = sandboxBeakerType === '100mL' ? 10 : 25;
+    const rounded = `${Math.round(sandboxBeakerVolume)}`;
     return {
-      smallestDiv,
-      formatted,
-      certainPart,
-      uncertainPart,
+      smallestMark: `${step} mL`,
+      prefix: '≈ ',
+      certainDisplay: rounded.slice(0, -1),
+      uncertainDisplay: rounded.slice(-1),
       unit: 'mL',
-      decimalPlaces: is10 ? 2 : 1,
-      explanation: is10
-        ? 'Smallest lines are 0.1 mL. You are certain of the tenths place and estimate the hundredths place (0.01 mL).'
-        : 'Smallest lines are 1 mL. You are certain of whole mL and estimate the tenths place (0.1 mL).',
     };
   };
 
-  const getBuretBreakdown = () => {
-    const smallestDiv = 0.1;
-    const formatted = sandboxBuretReading.toFixed(2);
-    const certainPart = formatted.slice(0, -1);
-    const uncertainPart = formatted.slice(-1);
-    return {
-      smallestDiv,
-      formatted,
-      certainPart,
-      uncertainPart,
-      unit: 'mL',
-      decimalPlaces: 2,
-      explanation:
-        'Burets have markings every 0.1 mL and increase downwards. The tenths place is CERTAIN. You estimate the hundredths digit (0.01 mL) at the bottom of the meniscus.',
-    };
-  };
+  const tabs: { id: LearnTabType; label: string; done: boolean }[] = [
+    { id: 'concept', label: '1. Rule', done: isPart1Done },
+    { id: 'meniscus', label: '2. Glassware', done: isPart2Done },
+    { id: 'sandbox', label: '3. Sandbox', done: isPart3Done },
+    { id: 'pitfalls', label: '4. Pitfalls', done: isPart4Done },
+  ];
 
-  const getBeakerBreakdown = () => {
-    const smallestDiv = sandboxBeakerType === '100mL' ? 10 : 25;
-    const formatted = `${Math.round(sandboxBeakerVolume)}`;
-    const certainPart = sandboxBeakerType === '100mL' ? `${Math.floor(sandboxBeakerVolume / 10) * 10}` : `${Math.floor(sandboxBeakerVolume / 25) * 25}`;
-    return {
-      smallestDiv,
-      formatted,
-      certainPart,
-      uncertainPart: '±5',
-      unit: 'mL',
-      decimalPlaces: 0,
-      explanation:
-        `Beakers are approximate volumetric containers with coarse ${smallestDiv} mL lines. You can only roughly estimate the single-digit volume (~±5 mL uncertainty).`,
-    };
-  };
+  const sandbox = getSandboxBreakdown();
+  const currentGwDone = exploredGlassware.includes(meniscusGlassware);
+  const currentGwQuiz = GLASSWARE_QUIZ[meniscusGlassware];
+  const nextUnviewedGw = ALL_GLASSWARE.find((g) => !exploredGlassware.includes(g));
+  const pitfallCount = PITFALLS.filter((p) => pitfallSolved[p.id]).length;
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
-      {/* Hero Header */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm relative overflow-hidden space-y-6">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              High School Chemistry Foundations
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-              Certain vs. Uncertain Digits & Meniscus Mastery
+      {/* Compact Header + 4-Step Nav */}
+      <header className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+              Learn to Read Measurements
             </h1>
-            <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
-              In scientific practice, no measurement is an infinite decimal. Every valid measurement consists of{' '}
-              <strong className="text-blue-700 font-semibold">all certain digits</strong> read directly from markings plus{' '}
-              <strong className="text-orange-600 font-semibold">exactly ONE estimated (uncertain) digit</strong>!
+            <p className="text-sm text-slate-600 mt-0.5">
+              Complete each quick check to unlock the next step.
             </p>
           </div>
 
-          {/* Top Action Button */}
           {isLearnComplete ? (
             <button
               onClick={onStartPractice}
-              className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider shadow-sm flex items-center gap-2 transition-all shrink-0 cursor-pointer animate-pulse"
+              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
             >
-              <CheckCircle2 className="w-4 h-4" />
               <span>Start Practice Lab</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
-            <div className="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-medium text-xs shadow-2xs flex items-center gap-2.5 shrink-0">
-              <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-              <div>
-                <span className="font-bold">Practice Lab Locked</span>
-                <p className="text-[11px] text-amber-700">Explore all 4 parts ({exploredCount}/4)</p>
-              </div>
-            </div>
+            <span className="text-xs font-medium text-slate-500 tabular-nums shrink-0">
+              {completedCount} of 4 done
+            </span>
           )}
         </div>
 
-        {/* Pre-Lab Requirement Progress Banner */}
-        <div
-          className={`p-4 rounded-xl border transition-all ${
-            isLearnComplete
-              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-              : 'bg-amber-50/70 border-amber-200 text-amber-950'
-          }`}
-        >
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
-                  isLearnComplete
-                    ? 'bg-emerald-200 text-emerald-800'
-                    : 'bg-amber-200 text-amber-900'
-                }`}
-              >
-                {isLearnComplete ? <Check className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
-              </div>
-              <div>
-                <div className="font-bold text-xs sm:text-sm flex items-center gap-2">
-                  <span>{isLearnComplete ? 'Practice Lab Unlocked!' : 'Pre-Lab Learning Requirement'}</span>
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                      isLearnComplete
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : 'bg-amber-100 text-amber-900 border border-amber-300'
-                    }`}
-                  >
-                    {exploredCount} of 4 Parts Explored
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  {isLearnComplete
-                    ? '🎉 All 4 learning sections have been reviewed! You can now access the 02 Practice Lab.'
-                    : 'Click through each part below to review fundamental measurement rules before beginning the lab.'}
-                </p>
-              </div>
-            </div>
-
-            {/* Mini Progress Bar */}
-            <div className="w-full sm:w-36 shrink-0">
-              <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 mb-1">
-                <span>Progress</span>
-                <span>{Math.round((exploredCount / 4) * 100)}%</span>
-              </div>
-              <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    isLearnComplete ? 'bg-emerald-600' : 'bg-amber-500'
-                  }`}
-                  style={{ width: `${(exploredCount / 4) * 100}%` }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 bg-slate-50/50 -mx-6 sm:-mx-8 -mb-6 sm:-mb-8 p-3 px-6 sm:px-8">
-          {[
-            { id: 'concept', num: '1', title: 'The Fundamental Rule', icon: BookOpen, locked: false },
-            { id: 'meniscus', num: '2', title: 'Meniscus, Burets & Beakers', icon: Eye, locked: false },
-            { id: 'sandbox', num: '3', title: 'Interactive Sandbox', icon: Sliders, locked: !isPart2Complete },
-            { id: 'pitfalls', num: '4', title: 'Common Pitfalls & Zeros', icon: AlertCircle, locked: !isPart2Complete },
-          ].map((tab) => {
-            const isTabActive = activeTab === tab.id;
-            const isTabExplored = exploredTabs.includes(tab.id as any);
-            const isPartComplete = tab.id === 'meniscus' ? isPart2Complete : isTabExplored;
-            const isLocked = tab.locked;
-            const Icon = tab.icon;
-
+        <nav aria-label="Learn steps" className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto">
+          {tabs.map((tab) => {
+            const unlocked = isTabUnlocked(tab.id);
+            const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
-                onClick={() => handleTabChange(tab.id as LearnTabType)}
-                title={
-                  isLocked
-                    ? `Locked: Complete Part 2 (examine all 3 glassware types) first (${exploredGlassware.length}/3 done)`
-                    : `${tab.num}. ${tab.title}`
-                }
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-                  isTabActive
-                    ? 'bg-white text-blue-700 shadow-xs border border-slate-200 font-bold ring-1 ring-blue-500/20'
-                    : isLocked
-                    ? 'text-slate-400 bg-slate-100/60 hover:bg-slate-100 hover:text-slate-600 border border-slate-200/40'
-                    : isPartComplete
-                    ? 'text-slate-700 bg-white/70 hover:bg-white hover:text-slate-900 border border-slate-200/60'
-                    : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                onClick={() => handleTabClick(tab.id)}
+                className={`px-4 py-2.5 text-sm font-medium inline-flex items-center gap-1.5 border-b-2 -mb-px transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'border-blue-600 text-blue-700 font-semibold'
+                    : unlocked
+                    ? 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                    : 'border-transparent text-slate-400 hover:text-slate-500'
                 }`}
               >
-                {isLocked ? (
-                  <Lock className="w-3.5 h-3.5 text-amber-500" />
-                ) : (
-                  <Icon className={`w-3.5 h-3.5 ${isTabActive ? 'text-blue-600' : 'text-slate-400'}`} />
-                )}
-                <span>
-                  {tab.num}. {tab.title}
-                </span>
-                {isLocked ? (
-                  <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded-full">
-                    Locked
-                  </span>
-                ) : isPartComplete ? (
-                  <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                  </span>
-                ) : (
-                  <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-                )}
+                {!unlocked && <Lock className="w-3.5 h-3.5" />}
+                <span>{tab.label}</span>
+                {tab.done && <Check className="w-3.5 h-3.5 text-emerald-600" aria-label="Done" />}
               </button>
             );
           })}
-        </div>
-      </div>
+        </nav>
 
-      {/* TAB 1: THE FUNDAMENTAL RULE */}
+        {lockMessage && (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2">
+            {lockMessage}
+          </p>
+        )}
+      </header>
+
+      {/* STEP 1: FUNDAMENTAL RULE */}
       {activeTab === 'concept' && (
-        <div className="space-y-6">
-          {/* Big Visual Equation Card */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-            <h2 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2.5">
-              <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
-                ★
+        <section className="space-y-6">
+          <div className="max-w-3xl space-y-1.5">
+            <p className="text-sm leading-relaxed text-slate-700">
+              In science, a measuring tool&apos;s printed lines determine how exact your number can be. Below are two
+              rulers measuring similar blue strips: one has lines every <strong>1 cm</strong>, and the other has finer
+              lines every <strong>0.1 cm</strong> (1 mm). You record every digit you know for sure from the lines, then
+              add one final digit estimated between them.
+            </p>
+            <p className="text-sm leading-relaxed text-slate-600">
+              <strong className="text-slate-900">What to do:</strong> Compare both rulers below and notice where the{' '}
+              <strong className="text-blue-700">certain</strong> and{' '}
+              <strong className="text-orange-600">estimated</strong> digits sit, then finish the two quick checks at the
+              bottom to unlock Part 2.
+            </p>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 text-center text-sm sm:text-base font-medium text-slate-700">
+            <strong className="text-blue-700">Certain digits</strong> (on the lines)
+            <span className="mx-2 text-slate-300">+</span>
+            <strong className="text-orange-600">1 estimated digit</strong> (between lines)
+            <span className="mx-2 text-slate-300">=</span>
+            <strong className="text-slate-900">Recorded value</strong>
+          </div>
+
+          <div className="space-y-4">
+            <article className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-8 space-y-2">
+                <h2 className="text-sm font-bold text-slate-900">Instrument A — 1 cm marks</h2>
+                <RulerInstrument
+                  lengthCm={4.7}
+                  rulerType="coarse_1cm"
+                  objectName="Strip A"
+                  objectColor="#38bdf8"
+                  interactive={false}
+                  showGuideLine={true}
+                  showZoom={false}
+                  maxCm={7}
+                />
+              </div>
+              <div className="lg:col-span-4 lg:border-l lg:border-slate-100 lg:pl-5 space-y-2">
+                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Recorded Measurement</div>
+                <div className="font-mono tabular-nums text-3xl font-bold text-slate-900">
+                  <span className="text-blue-700">4</span>.<span className="text-orange-600">7</span>{' '}
+                  <span className="text-xl text-slate-500">cm</span>
+                </div>
+                <div className="text-xs text-slate-600 space-y-1">
+                  <div>
+                    Certain: <strong className="font-mono text-blue-700">4</strong> (1 cm mark)
+                  </div>
+                  <div>
+                    Estimated: <strong className="font-mono text-orange-600">.7</strong> (between 4 and 5)
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-8 space-y-2">
+                <h2 className="text-sm font-bold text-slate-900">Instrument B — 0.1 cm marks</h2>
+                <RulerInstrument
+                  lengthCm={4.73}
+                  rulerType="fine_1mm"
+                  objectName="Strip B"
+                  objectColor="#38bdf8"
+                  interactive={false}
+                  showGuideLine={true}
+                  showZoom={false}
+                  maxCm={7}
+                />
+              </div>
+              <div className="lg:col-span-4 lg:border-l lg:border-slate-100 lg:pl-5 space-y-2">
+                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Recorded Measurement</div>
+                <div className="font-mono tabular-nums text-3xl font-bold text-slate-900">
+                  <span className="text-blue-700">4.7</span>
+                  <span className="text-orange-600">3</span>{' '}
+                  <span className="text-xl text-slate-500">cm</span>
+                </div>
+                <div className="text-xs text-slate-600 space-y-1">
+                  <div>
+                    Certain: <strong className="font-mono text-blue-700">4.7</strong> (0.1 cm mark)
+                  </div>
+                  <div>
+                    Estimated: <strong className="font-mono text-orange-600">.03</strong> (between 4.7 and 4.8)
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          {/* Interactive Check for Step 1 */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">Quick Check</h3>
+              <span className={`text-xs font-medium tabular-nums ${isPart1Done ? 'text-emerald-700' : 'text-slate-500'}`}>
+                {(p1DigitDone ? 1 : 0) + (p1RulerDone ? 1 : 0)} of 2 done
               </span>
-              The Golden Rule of Scientific Measurement
-            </h2>
-
-            <div className="p-6 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col md:flex-row items-center justify-center gap-4 text-center my-4">
-              <div className="flex-1 bg-white p-5 rounded-xl border border-blue-200 shadow-2xs">
-                <div className="text-[10px] uppercase tracking-wider text-blue-600 font-bold mb-1">
-                  Step 1: Read All Marks
-                </div>
-                <div className="text-xl sm:text-2xl font-bold text-blue-900">Certain Digits</div>
-                <div className="text-xs text-slate-500 mt-1">
-                  Digits read directly with 100% certainty from graduation marks
-                </div>
-              </div>
-
-              <div className="text-2xl font-bold text-slate-400">+</div>
-
-              <div className="flex-1 bg-white p-5 rounded-xl border border-orange-200 shadow-2xs">
-                <div className="text-[10px] uppercase tracking-wider text-orange-600 font-bold mb-1">
-                  Step 2: Estimate 1 Place Past
-                </div>
-                <div className="text-xl sm:text-2xl font-bold text-orange-900">1 Uncertain Digit</div>
-                <div className="text-xs text-slate-500 mt-1">
-                  Estimated distance fraction (0-9) between the two closest markings
-                </div>
-              </div>
-
-              <div className="text-2xl font-bold text-slate-400">=</div>
-
-              <div className="flex-1 bg-white p-5 rounded-xl border border-emerald-200 shadow-2xs">
-                <div className="text-[10px] uppercase tracking-wider text-emerald-600 font-bold mb-1">
-                  Result
-                </div>
-                <div className="text-xl sm:text-2xl font-bold text-emerald-900">Valid Scientific Value</div>
-                <div className="text-xs text-slate-500 mt-1">
-                  Contains all significant figures permitted by the instrument
-                </div>
-              </div>
             </div>
 
-            {/* Side-by-side comparison of 2 rulers with real pictures */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
-              {/* Coarse Ruler Example */}
-              <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-bold text-slate-800">Instrument A: Coarse Ruler (1 cm marks)</span>
-                    <span className="text-xs bg-amber-50 text-amber-800 px-2.5 py-0.5 rounded border border-amber-200 font-medium">
-                      Precision: ±0.1 cm
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 leading-relaxed mb-3">
-                    Smallest marked division is <strong>1 cm</strong>. Since markings are only every whole cm, the{' '}
-                    <span className="text-blue-700 font-bold">4</span> is certain. You estimate the tenths place (e.g.{' '}
-                    <span className="text-orange-600 font-bold">.7</span>).
-                  </p>
-
-                  {/* Visual Picture of Ruler A */}
-                  <div className="bg-white rounded-xl p-2.5 border border-slate-200 shadow-2xs overflow-hidden mb-3">
-                    <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
-                      <span>Visual Scale: Instrument A</span>
-                      <span className="font-mono text-blue-700">1 cm spacing</span>
-                    </div>
-                    <RulerInstrument
-                      lengthCm={4.7}
-                      rulerType="coarse_1cm"
-                      objectName="Specimen Strip A"
-                      objectColor="#38bdf8"
-                      interactive={false}
-                      showGuideLine={true}
-                      showZoom={false}
-                      maxCm={7}
-                    />
-                  </div>
-
-                  <div className="p-3 bg-white rounded-lg text-center font-mono text-lg border border-slate-200 shadow-2xs">
-                    Recorded Measurement = <span className="text-blue-700 font-bold">4</span>.
-                    <span className="text-orange-600 font-bold">7</span> cm
-                  </div>
-                </div>
-                <div className="text-[11px] text-slate-500 pt-2.5 border-t border-slate-200 flex items-center justify-between">
-                  <span>Certain: <strong className="text-blue-700">4</strong> | Estimated: <strong className="text-orange-600">0.7</strong></span>
-                  <span>Total Sig Figs: <strong className="text-slate-800">2</strong></span>
-                </div>
+            {/* Micro-check 1 */}
+            <div className="space-y-2">
+              <p className="text-sm text-slate-700">
+                1. In <strong className="font-mono">4.73 cm</strong>, tap the <strong className="text-orange-600">estimated</strong> digit:
+              </p>
+              <div className="flex items-center gap-2 font-mono">
+                {(['4', '7', '3'] as const).map((digit, i) => {
+                  const isCorrectPick = p1DigitDone && digit === '3';
+                  return (
+                    <React.Fragment key={digit}>
+                      {i === 1 && <span className="text-xl font-bold text-slate-400">.</span>}
+                      <button
+                        onClick={() => handleP1DigitPick(digit)}
+                        disabled={p1DigitDone}
+                        className={`w-11 h-11 rounded-lg border text-lg font-bold transition-colors cursor-pointer ${
+                          isCorrectPick
+                            ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                            : p1DigitDone
+                            ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-default'
+                            : 'bg-slate-50 border-slate-300 text-slate-900 hover:border-blue-500 hover:bg-blue-50'
+                        }`}
+                      >
+                        {digit}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+                <span className="text-sm text-slate-500 ml-1">cm</span>
+                {p1DigitDone && <Check className="w-4 h-4 text-emerald-600 ml-2" aria-label="Correct" />}
               </div>
+              {p1DigitHint && <p className="text-xs text-amber-800">{p1DigitHint}</p>}
+            </div>
 
-              {/* Fine Ruler Example */}
-              <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-bold text-slate-800">Instrument B: Metric Ruler (0.1 cm marks)</span>
-                    <span className="text-xs bg-blue-50 text-blue-800 px-2.5 py-0.5 rounded border border-blue-200 font-medium">
-                      Precision: ±0.01 cm
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 leading-relaxed mb-3">
-                    Smallest marked division is <strong>0.1 cm</strong> (1 mm). The markings tell you{' '}
-                    <span className="text-blue-700 font-bold">4.7</span> with certainty. You estimate the hundredths place (e.g.{' '}
-                    <span className="text-orange-600 font-bold">.03</span>).
-                  </p>
-
-                  {/* Visual Picture of Ruler B */}
-                  <div className="bg-white rounded-xl p-2.5 border border-slate-200 shadow-2xs overflow-hidden mb-3">
-                    <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
-                      <span>Visual Scale: Instrument B</span>
-                      <span className="font-mono text-blue-700">0.1 cm (1 mm) spacing</span>
-                    </div>
-                    <RulerInstrument
-                      lengthCm={4.73}
-                      rulerType="fine_1mm"
-                      objectName="Specimen Strip B"
-                      objectColor="#38bdf8"
-                      interactive={false}
-                      showGuideLine={true}
-                      showZoom={false}
-                      maxCm={7}
-                    />
-                  </div>
-
-                  <div className="p-3 bg-white rounded-lg text-center font-mono text-lg border border-slate-200 shadow-2xs">
-                    Recorded Measurement = <span className="text-blue-700 font-bold">4.7</span>
-                    <span className="text-orange-600 font-bold">3</span> cm
-                  </div>
-                </div>
-                <div className="text-[11px] text-slate-500 pt-2.5 border-t border-slate-200 flex items-center justify-between">
-                  <span>Certain: <strong className="text-blue-700">4.7</strong> | Estimated: <strong className="text-orange-600">0.03</strong></span>
-                  <span>Total Sig Figs: <strong className="text-slate-800">3</strong></span>
-                </div>
+            {/* Micro-check 2 */}
+            <div className="space-y-2 pt-4 border-t border-slate-100">
+              <p className="text-sm text-slate-700">
+                2. A ruler has marks every <strong>1 cm</strong>. Which reading follows the rule?
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {(['4 cm', '4.7 cm', '4.73 cm'] as const).map((choice) => {
+                  const isCorrectPick = p1RulerDone && choice === '4.7 cm';
+                  return (
+                    <button
+                      key={choice}
+                      onClick={() => handleP1RulerPick(choice)}
+                      disabled={p1RulerDone}
+                      className={`px-4 py-2 rounded-lg border font-mono text-sm font-semibold transition-colors cursor-pointer ${
+                        isCorrectPick
+                          ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                          : p1RulerDone
+                          ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-default'
+                          : 'bg-slate-50 border-slate-300 text-slate-900 hover:border-blue-500 hover:bg-blue-50'
+                      }`}
+                    >
+                      {choice}
+                    </button>
+                  );
+                })}
+                {p1RulerDone && <Check className="w-4 h-4 text-emerald-600 ml-1" aria-label="Correct" />}
               </div>
+              {p1RulerHint && <p className="text-xs text-amber-800">{p1RulerHint}</p>}
             </div>
           </div>
 
-          {/* 3 Steps Guide */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-              <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold text-xs mb-3 border border-blue-200">
-                1
-              </div>
-              <h3 className="text-sm font-bold text-slate-900 mb-1">Determine Smallest Division</h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Count the lines between major numbers. Are marks every 1 unit, 0.1 unit, 0.5 unit, 10 units, or 25 units?
-              </p>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-              <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold text-xs mb-3 border border-blue-200">
-                2
-              </div>
-              <h3 className="text-sm font-bold text-slate-900 mb-1">Read All Certain Marks</h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Identify the last marked graduation line that the object, liquid meniscus, or scale has completely reached.
-              </p>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-orange-200 shadow-sm">
-              <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-700 flex items-center justify-center font-bold text-xs mb-3 border border-orange-200">
-                3
-              </div>
-              <h3 className="text-sm font-bold text-slate-900 mb-1">Estimate Exactly One Digit</h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Mentally divide the space between the two closest lines into tenths (0-9) to determine your final uncertain digit.
-              </p>
-            </div>
-          </div>
-
-          {/* Tab 1 Step Footer */}
-          <div className="p-4 bg-white rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
-            <div className="text-xs text-slate-600">
-              <span className="font-bold text-slate-900">Part 1 of 4 Completed</span> • Ready to learn about liquid glassware?
-            </div>
+          <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-4">
+            <span className="text-xs text-slate-500">Step 1 of 4</span>
             <button
-              onClick={() => handleTabChange('meniscus')}
-              className="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+              onClick={() => handleTabClick('meniscus')}
+              disabled={!isPart1Done}
+              className={`px-5 py-2.5 text-sm font-semibold rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                isPart1Done
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              }`}
             >
-              <span>Continue to Part 2: Meniscus, Burets & Beakers</span>
+              <span>Next: Glassware</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* TAB 2: THE MENISCUS, BURETS & BEAKERS */}
+      {/* STEP 2: MENISCUS & GLASSWARE */}
       {activeTab === 'meniscus' && (
-        <div className="space-y-6">
-          {/* Glassware Exploration Tracker Banner */}
-          <div
-            className={`p-4 rounded-2xl border transition-all ${
-              isGlasswareComplete
-                ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-                : 'bg-amber-50/70 border-amber-200 text-amber-950'
-            }`}
-          >
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
-                    isGlasswareComplete
-                      ? 'bg-emerald-200 text-emerald-800'
-                      : 'bg-amber-200 text-amber-900'
-                  }`}
-                >
-                  {isGlasswareComplete ? <Check className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                </div>
-                <div>
-                  <div className="font-bold text-xs sm:text-sm flex items-center gap-2">
+        <section className="space-y-5">
+          <div className="max-w-3xl space-y-1.5">
+            <p className="text-sm leading-relaxed text-slate-700">
+              Water-based liquids stick slightly to glass walls, creating a curved surface called a{' '}
+              <strong>meniscus</strong>. Always read the <em>bottom</em> of the curve from straight across — looking
+              from above or below shifts the apparent level (<em>parallax error</em>). Lab glassware also varies in how
+              close the lines are and whether numbers count upward or downward.
+            </p>
+            <p className="text-sm leading-relaxed text-slate-600">
+              <strong className="text-slate-900">What to do:</strong> Explore all three pieces of glassware below
+              (Cylinder, Buret, and Beaker). On the cylinder, switch to <strong>Eye Level</strong> first, then pick the
+              correct reading for each piece to unlock Parts 3 and 4.
+            </p>
+          </div>
+
+          {/* Sub-stepper for 3 glassware types */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+              {ALL_GLASSWARE.map((gw, i) => {
+                const active = meniscusGlassware === gw;
+                const done = exploredGlassware.includes(gw);
+                return (
+                  <button
+                    key={gw}
+                    onClick={() => handleGlasswareTab(gw)}
+                    className={`px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                      active ? 'bg-white text-slate-900 shadow-xs font-semibold' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
                     <span>
-                      {isGlasswareComplete
-                        ? 'All 3 Glassware Types Explored!'
-                        : 'Required: Explore All 3 Glassware Types'}
+                      {i + 1}. {GLASSWARE_LABELS[gw]}
                     </span>
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                        isGlasswareComplete
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : 'bg-amber-100 text-amber-900 border border-amber-300'
-                      }`}
-                    >
-                      {exploredGlassware.length} of 3 Viewed
-                    </span>
+                    {done && <Check className="w-3.5 h-3.5 text-emerald-600" aria-label="Done" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className={`text-xs font-medium tabular-nums ${isGlasswareDone ? 'text-emerald-700' : 'text-slate-500'}`}>
+              {exploredGlassware.length} of 3 complete
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Glassware visual */}
+            <article className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              {meniscusGlassware === 'cylinder' && (
+                <>
+                  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+                    <h2 className="text-base font-bold text-slate-900">100 mL Graduated Cylinder</h2>
+                    <span className="text-xs text-slate-500">1 mL marks · ±0.1 mL · Bottom-up</span>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    {isGlasswareComplete
-                      ? 'Great job! You have examined the Graduated Cylinder, Buret, and Beaker. You may now continue to the Interactive Sandbox.'
-                      : 'Click each of the 3 glassware tabs below to inspect their scales, meniscus rules, and correct volume measurements.'}
+                  <p className="text-sm text-slate-600">
+                    Switch to <strong>Eye Level</strong> and read the <strong>bottom of the curve</strong>.
                   </p>
-                </div>
+                  <GraduatedCylinderInstrument
+                    volumeMl={45.6}
+                    cylinderType="100mL"
+                    liquidName="Distilled Water"
+                    liquidColor="#0284c7"
+                    showMeniscusLine={true}
+                    showParallaxDemo={true}
+                    parallaxAngle={parallaxAngle}
+                    onParallaxChange={(angle) => {
+                      setParallaxAngle(angle);
+                      if (angle === 'eye_level') setGlasswareHint('');
+                    }}
+                    showZoom={true}
+                  />
+                </>
+              )}
+
+              {meniscusGlassware === 'buret' && (
+                <>
+                  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+                    <h2 className="text-base font-bold text-slate-900">50 mL Buret</h2>
+                    <span className="text-xs text-slate-500">0.1 mL marks · ±0.01 mL · Top-down</span>
+                  </div>
+                  <p className="text-sm text-slate-600">
+                    Burets count <strong>downward</strong> from 0.00 at the top to 50.00 at the bottom.
+                  </p>
+                  <BuretInstrument
+                    volumeMl={24.35}
+                    maxCapacity={50}
+                    titrantName="0.100 M NaOH"
+                    liquidColor="#38bdf8"
+                    showMeniscusLine={true}
+                    showParallaxDemo={true}
+                    parallaxAngle={parallaxAngle}
+                    onParallaxChange={setParallaxAngle}
+                    showZoom={true}
+                  />
+                </>
+              )}
+
+              {meniscusGlassware === 'beaker' && (
+                <>
+                  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+                    <h2 className="text-base font-bold text-slate-900">250 mL Beaker</h2>
+                    <span className="text-xs text-slate-500">25 mL marks · ±5% · Approximate</span>
+                  </div>
+                  <p className="text-sm text-slate-600">
+                    Wide marks mean beakers are for <strong>rough estimates only</strong>, not decimals.
+                  </p>
+                  <BeakerInstrument
+                    volumeMl={135}
+                    beakerType="250mL"
+                    liquidName="Buffer Solution"
+                    liquidColor="#10b981"
+                    showMeniscusLine={true}
+                    showParallaxDemo={true}
+                    parallaxAngle={parallaxAngle}
+                    onParallaxChange={setParallaxAngle}
+                    showZoom={true}
+                  />
+                </>
+              )}
+            </article>
+
+            {/* Right: Recorded Volume / Interactive Check */}
+            <aside className="lg:col-span-4 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                {currentGwDone ? 'Recorded Volume' : 'Check Your Reading'}
               </div>
 
-              {/* Mini Glassware Pills */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                {[
-                  { id: 'cylinder', label: '1. Cylinder' },
-                  { id: 'buret', label: '2. Buret' },
-                  { id: 'beaker', label: '3. Beaker' },
-                ].map((item) => {
-                  const done = exploredGlassware.includes(item.id);
-                  return (
-                    <span
-                      key={item.id}
-                      className={`text-[10px] px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 border transition-colors ${
-                        done
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                          : 'bg-white/80 text-slate-500 border-slate-200'
-                      }`}
+              {meniscusGlassware === 'cylinder' && !currentGwDone && (
+                <div className="flex items-center gap-2 text-xs font-medium">
+                  {parallaxAngle === 'eye_level' ? (
+                    <span className="text-emerald-700 inline-flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" />
+                      Step A: Eye level set
+                    </span>
+                  ) : (
+                    <span className="text-amber-800">
+                      Step A: Click <strong>Eye Level</strong> on the cylinder first.
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {currentGwDone ? (
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <div className="text-xs text-emerald-700 font-medium inline-flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" />
+                      Verified
+                    </div>
+                    <div className="font-mono tabular-nums text-4xl font-bold text-slate-900">
+                      {meniscusGlassware === 'cylinder' && (
+                        <>
+                          <span className="text-blue-700">45</span>.<span className="text-orange-600">6</span>{' '}
+                          <span className="text-2xl text-slate-500">mL</span>
+                        </>
+                      )}
+                      {meniscusGlassware === 'buret' && (
+                        <>
+                          <span className="text-blue-700">24.3</span>
+                          <span className="text-orange-600">5</span>{' '}
+                          <span className="text-2xl text-slate-500">mL</span>
+                        </>
+                      )}
+                      {meniscusGlassware === 'beaker' && (
+                        <>
+                          ≈ <span className="text-blue-700">13</span>
+                          <span className="text-orange-600">5</span>{' '}
+                          <span className="text-2xl text-slate-500">mL</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 text-xs text-slate-600 space-y-1.5 tabular-nums">
+                    {meniscusGlassware === 'cylinder' && (
+                      <>
+                        <div>
+                          Certain: <strong className="text-blue-700 font-mono">45</strong> (1 mL marks)
+                        </div>
+                        <div>
+                          Estimated: <strong className="text-orange-600 font-mono">.6</strong> (tenths place)
+                        </div>
+                        <div className="text-slate-500">3 significant figures</div>
+                      </>
+                    )}
+                    {meniscusGlassware === 'buret' && (
+                      <>
+                        <div>
+                          Certain: <strong className="text-blue-700 font-mono">24.3</strong> (0.1 mL marks)
+                        </div>
+                        <div>
+                          Estimated: <strong className="text-orange-600 font-mono">.05</strong> (hundredths place)
+                        </div>
+                        <div className="text-slate-500">4 significant figures · top-down scale</div>
+                      </>
+                    )}
+                    {meniscusGlassware === 'beaker' && (
+                      <>
+                        <div>
+                          Nearest line: <strong className="text-blue-700 font-mono">125 mL</strong>
+                        </div>
+                        <div>
+                          Estimated: <strong className="text-orange-600 font-mono">ones place</strong> (±5%)
+                        </div>
+                        <div className="text-slate-500">Approximate container only</div>
+                      </>
+                    )}
+                  </div>
+
+                  {nextUnviewedGw && !isPart2Done && (
+                    <button
+                      onClick={() => handleGlasswareTab(nextUnviewedGw)}
+                      className="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      {done ? <Check className="w-3 h-3 text-emerald-700" /> : <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />}
-                      {item.label}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
+                      <span>Next: {GLASSWARE_LABELS[nextUnviewedGw]}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-sm font-medium text-slate-800 leading-relaxed">{currentGwQuiz.prompt}</p>
+                  <div className="flex flex-col gap-2">
+                    {currentGwQuiz.options.map((opt) => (
+                      <button
+                        key={opt.value}
+                        onClick={() => handleGlasswareQuiz(meniscusGlassware, opt.value, opt.correct, opt.hint)}
+                        className="w-full px-4 py-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:border-blue-500 hover:bg-blue-50 font-mono text-sm font-semibold text-slate-900 text-left transition-colors cursor-pointer"
+                      >
+                        {opt.value}
+                      </button>
+                    ))}
+                  </div>
+                  {glasswareHint && <p className="text-xs text-amber-800 leading-relaxed">{glasswareHint}</p>}
+                </div>
+              )}
+            </aside>
           </div>
 
-          {/* Glassware Selector for Meniscus Learning */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-            <div className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-              <Eye className="w-4 h-4 text-blue-600" />
-              Select Glassware to Examine:
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => handleGlasswareSelect('cylinder')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-                  meniscusGlassware === 'cylinder'
-                    ? 'bg-blue-600 text-white shadow-xs font-bold'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                <span>1. Graduated Cylinder</span>
-                {exploredGlassware.includes('cylinder') && (
-                  <span className={`w-4 h-4 rounded-full flex items-center justify-center ${meniscusGlassware === 'cylinder' ? 'bg-blue-800 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                  </span>
-                )}
-              </button>
-
-              <button
-                onClick={() => handleGlasswareSelect('buret')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-                  meniscusGlassware === 'buret'
-                    ? 'bg-sky-600 text-white shadow-xs font-bold'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <Droplets className="w-3.5 h-3.5" />
-                <span>2. Buret (Biuret)</span>
-                {exploredGlassware.includes('buret') && (
-                  <span className={`w-4 h-4 rounded-full flex items-center justify-center ${meniscusGlassware === 'buret' ? 'bg-sky-800 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                  </span>
-                )}
-              </button>
-
-              <button
-                onClick={() => handleGlasswareSelect('beaker')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-                  meniscusGlassware === 'beaker'
-                    ? 'bg-emerald-600 text-white shadow-xs font-bold'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                <span>3. Beaker (Approx.)</span>
-                {exploredGlassware.includes('beaker') && (
-                  <span className={`w-4 h-4 rounded-full flex items-center justify-center ${meniscusGlassware === 'beaker' ? 'bg-emerald-800 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* GRADUATED CYLINDER VIEW */}
-          {meniscusGlassware === 'cylinder' && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 mb-1">
-                    Glassware 1 of 3
-                  </div>
-                  <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <FlaskConical className="w-5 h-5 text-blue-600" />
-                    100 mL Graduated Cylinder: Concave Meniscus & Parallax Angle
-                  </h2>
-                </div>
-                <span className="text-xs bg-blue-50 text-blue-700 px-3 py-1 rounded-full font-semibold border border-blue-200 shrink-0 self-start sm:self-auto">
-                  Volumetric Precision: ±0.1 mL
-                </span>
-              </div>
-
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Water adheres to glass walls due to capillary adhesion forces, forming a curved concave surface called a{' '}
-                <strong className="text-slate-900">meniscus</strong>. Always read at <strong className="text-slate-900">eye level</strong> directly at the{' '}
-                <strong className="text-slate-900">very bottom point of the curve</strong>!
-              </p>
-
-              <GraduatedCylinderInstrument
-                volumeMl={45.6}
-                cylinderType="100mL"
-                liquidName="Distilled Water with Indicator"
-                liquidColor="#0284c7"
-                showMeniscusLine={true}
-                showParallaxDemo={true}
-                parallaxAngle={parallaxAngle}
-                onParallaxChange={setParallaxAngle}
-                showZoom={true}
-              />
-
-              {/* Correct Volume Measurement Breakdown Card (Similar to Rulers) */}
-              <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                  <div>
-                    <span className="text-sm font-bold text-slate-800">
-                      Instrument Analysis: 100 mL Graduated Cylinder
-                    </span>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Smallest marked division is <strong>1 mL</strong>. The bottom of the meniscus is between <strong>45 mL and 46 mL</strong>.
-                    </p>
-                  </div>
-                  <span className="text-xs bg-blue-50 text-blue-800 px-2.5 py-0.5 rounded border border-blue-200 font-medium shrink-0">
-                    Graduation Spacing: 1 mL
-                  </span>
-                </div>
-
-                {/* Big Formula / Measurement Box */}
-                <div className="p-3.5 bg-white rounded-xl text-center font-mono text-xl border border-slate-200 shadow-2xs">
-                  Recorded Measurement = <span className="text-blue-700 font-bold">45</span>.
-                  <span className="text-orange-600 font-bold">6</span> mL
-                </div>
-
-                {/* Digit Place Breakdown Row */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-blue-600">Certain Digits</div>
-                    <div className="text-base font-bold text-blue-900 font-mono">45 mL</div>
-                    <div className="text-[11px] text-slate-500">Read directly from 1 mL marks</div>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-orange-600">Uncertain Digit (Tenths)</div>
-                    <div className="text-base font-bold text-orange-900 font-mono">.6 mL</div>
-                    <div className="text-[11px] text-slate-500">Estimated ~6/10 past line 45</div>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-emerald-600">Total Significant Figures</div>
-                    <div className="text-base font-bold text-emerald-900 font-mono">3 Sig Figs</div>
-                    <div className="text-[11px] text-slate-500">Uncertainty: ±0.1 mL</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Parallax Demo Feedback */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div
-                  className={`p-4 rounded-xl border transition-all ${
-                    parallaxAngle === 'from_above'
-                      ? 'bg-rose-50 border-rose-300 text-rose-900'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
-                  }`}
-                >
-                  <div className="font-bold text-xs uppercase tracking-wider mb-1 text-rose-700">Looking Down (From Above)</div>
-                  <div className="text-xs leading-relaxed">
-                    Viewing from above makes the bottom of the meniscus project upward against the rear scale, causing a positive reading error!
-                  </div>
-                </div>
-
-                <div
-                  className={`p-4 rounded-xl border transition-all ${
-                    parallaxAngle === 'eye_level'
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
-                  }`}
-                >
-                  <div className="font-bold text-xs uppercase tracking-wider mb-1 text-emerald-700">Eye Level (Correct)</div>
-                  <div className="text-xs leading-relaxed">
-                    Your line of sight is perfectly horizontal with the bottom of the curve. True scientific reading: <strong>45.6 mL</strong>.
-                  </div>
-                </div>
-
-                <div
-                  className={`p-4 rounded-xl border transition-all ${
-                    parallaxAngle === 'from_below'
-                      ? 'bg-rose-50 border-rose-300 text-rose-900'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
-                  }`}
-                >
-                  <div className="font-bold text-xs uppercase tracking-wider mb-1 text-rose-700">Looking Up (From Below)</div>
-                  <div className="text-xs leading-relaxed">
-                    Viewing from below makes the curve bottom project downward against the scale, causing a negative reading error!
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick switch to next glassware */}
-              <div className="flex justify-end pt-2">
-                <button
-                  onClick={() => handleGlasswareSelect('buret')}
-                  className="px-4 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold rounded-xl text-xs border border-sky-200 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>Examine Glassware #2: 50 mL Buret</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* BURET VIEW */}
-          {meniscusGlassware === 'buret' && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 mb-1">
-                    Glassware 2 of 3
-                  </div>
-                  <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <Droplets className="w-5 h-5 text-sky-600" />
-                    50 mL Buret (Biuret): Reading Downwards & High Titration Precision
-                  </h2>
-                </div>
-                <span className="text-xs bg-sky-50 text-sky-700 px-3 py-1 rounded-full font-semibold border border-sky-200 shrink-0 self-start sm:self-auto">
-                  Analytical Precision: ±0.01 mL
-                </span>
-              </div>
-
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                In volumetric titrations, burets dispense liquid from the bottom stopcock tip. As liquid empties, the meniscus level drops. Therefore, the scale is numbered <strong>0.00 mL at the top</strong> and <strong>50.00 mL at the bottom</strong>!
-              </p>
-
-              <div className="p-4 bg-sky-50/70 border border-sky-200 rounded-xl flex items-start gap-3 text-xs text-sky-900">
-                <ArrowDown className="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
-                <div className="leading-relaxed">
-                  <strong>Crucial Chemistry Rule:</strong> On a buret, when the meniscus sits between 24.3 and 24.4 mL, remember that 24 is <em>above</em> and 25 is <em>below</em>. Always count downward! Do not make the inverted error of reading upwards from 25.
-                </div>
-              </div>
-
-              <BuretInstrument
-                volumeMl={24.35}
-                maxCapacity={50}
-                titrantName="Standardized 0.100 M NaOH Titrant"
-                liquidColor="#38bdf8"
-                showMeniscusLine={true}
-                showParallaxDemo={true}
-                parallaxAngle={parallaxAngle}
-                onParallaxChange={setParallaxAngle}
-                showZoom={true}
-              />
-
-              {/* Correct Volume Measurement Breakdown Card for Buret */}
-              <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                  <div>
-                    <span className="text-sm font-bold text-slate-800">
-                      Instrument Analysis: 50 mL Analytical Buret
-                    </span>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Smallest marked division is <strong>0.1 mL (tenths)</strong>. The bottom of the meniscus is halfway between <strong>24.3 mL and 24.4 mL</strong>.
-                    </p>
-                  </div>
-                  <span className="text-xs bg-sky-50 text-sky-800 px-2.5 py-0.5 rounded border border-sky-200 font-medium shrink-0">
-                    Graduation Spacing: 0.1 mL
-                  </span>
-                </div>
-
-                {/* Big Formula / Measurement Box */}
-                <div className="p-3.5 bg-white rounded-xl text-center font-mono text-xl border border-slate-200 shadow-2xs">
-                  Recorded Measurement = <span className="text-blue-700 font-bold">24.3</span>
-                  <span className="text-orange-600 font-bold">5</span> mL
-                </div>
-
-                {/* Digit Place Breakdown Row */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-blue-600">Certain Digits</div>
-                    <div className="text-base font-bold text-blue-900 font-mono">24.3 mL</div>
-                    <div className="text-[11px] text-slate-500">Read directly from 0.1 mL lines</div>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-orange-600">Uncertain Digit (Hundredths)</div>
-                    <div className="text-base font-bold text-orange-900 font-mono">.05 mL</div>
-                    <div className="text-[11px] text-slate-500">Estimated ~5/10 (halfway) past 24.3</div>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-emerald-600">Total Significant Figures</div>
-                    <div className="text-base font-bold text-emerald-900 font-mono">4 Sig Figs</div>
-                    <div className="text-[11px] text-slate-500">Uncertainty: ±0.01 mL</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick switch to next glassware */}
-              <div className="flex justify-between items-center pt-2">
-                <button
-                  onClick={() => handleGlasswareSelect('cylinder')}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Glassware #1: Cylinder</span>
-                </button>
-                <button
-                  onClick={() => handleGlasswareSelect('beaker')}
-                  className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs border border-emerald-200 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>Examine Glassware #3: 250 mL Beaker</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* BEAKER VIEW */}
-          {meniscusGlassware === 'beaker' && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-1">
-                    Glassware 3 of 3
-                  </div>
-                  <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <FlaskConical className="w-5 h-5 text-emerald-600" />
-                    250 mL Laboratory Beaker: Wide Meniscus & Approximate Volumes
-                  </h2>
-                </div>
-                <span className="text-xs bg-amber-50 text-amber-800 px-3 py-1 rounded-full font-semibold border border-amber-200 shrink-0 self-start sm:self-auto">
-                  Approximate Container: ±5%
-                </span>
-              </div>
-
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Beakers have a wide cylindrical diameter, producing a broader, shallower meniscus. Beaker graduations are spaced far apart (10 mL or 25 mL increments) and are intended solely for <strong>approximate estimation</strong> and mixing, not quantitative analytical work!
-              </p>
-
-              <BeakerInstrument
-                volumeMl={135}
-                beakerType="250mL"
-                liquidName="Aqueous Buffer Solution"
-                liquidColor="#10b981"
-                showMeniscusLine={true}
-                showParallaxDemo={true}
-                parallaxAngle={parallaxAngle}
-                onParallaxChange={setParallaxAngle}
-                showZoom={true}
-              />
-
-              {/* Correct Volume Measurement Breakdown Card for Beaker */}
-              <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                  <div>
-                    <span className="text-sm font-bold text-slate-800">
-                      Instrument Analysis: 250 mL Griffin Beaker
-                    </span>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Smallest marked division is <strong>25 mL</strong> (lines at 50, 75, 100, 125, 150...). The liquid level is between <strong>125 mL and 150 mL</strong>.
-                    </p>
-                  </div>
-                  <span className="text-xs bg-amber-50 text-amber-800 px-2.5 py-0.5 rounded border border-amber-200 font-medium shrink-0">
-                    Graduation Spacing: 25 mL
-                  </span>
-                </div>
-
-                {/* Big Formula / Measurement Box */}
-                <div className="p-3.5 bg-white rounded-xl text-center font-mono text-xl border border-slate-200 shadow-2xs">
-                  Recorded Measurement ≈ <span className="text-blue-700 font-bold">13</span>
-                  <span className="text-orange-600 font-bold">5</span> mL
-                </div>
-
-                {/* Digit Place Breakdown Row */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-blue-600">Certain Digits</div>
-                    <div className="text-base font-bold text-blue-900 font-mono">125 mL base</div>
-                    <div className="text-[11px] text-slate-500">Above marked line 125 mL</div>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-orange-600">Uncertain Digit (Units)</div>
-                    <div className="text-base font-bold text-orange-900 font-mono">5 mL (Ones place)</div>
-                    <div className="text-[11px] text-slate-500">Estimated ~10 mL past 125 mL</div>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-center">
-                    <div className="text-[10px] uppercase font-bold text-emerald-600">Approximate Precision</div>
-                    <div className="text-base font-bold text-emerald-900 font-mono">3 Sig Figs (Rough)</div>
-                    <div className="text-[11px] text-slate-500">Tolerance: ±5% (~±5 mL)</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick switch to previous glassware */}
-              <div className="flex justify-start pt-2">
-                <button
-                  onClick={() => handleGlasswareSelect('buret')}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Glassware #2: Buret</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* COMPARISON MATRIX CARD */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm overflow-x-auto">
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-blue-600" />
-              Meniscus & Precision Comparison Matrix
-            </h3>
-            <table className="w-full text-xs text-left border-collapse font-sans">
-              <thead className="bg-slate-50 text-slate-700 uppercase font-mono border-b border-slate-200">
-                <tr>
-                  <th className="p-3 border-r border-slate-200">Glassware</th>
-                  <th className="p-3 border-r border-slate-200">Scale Direction</th>
-                  <th className="p-3 border-r border-slate-200">Smallest Marked Line</th>
-                  <th className="p-3 border-r border-slate-200">Uncertain Digit Place</th>
-                  <th className="p-3 border-r border-slate-200">Analytical Uncertainty</th>
-                  <th className="p-3">Appropriate Chemistry Use</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 text-slate-700">
-                <tr className="hover:bg-slate-50/80">
-                  <td className="p-3 font-bold text-blue-900 border-r border-slate-200">50 mL Buret</td>
-                  <td className="p-3 font-bold text-sky-700 border-r border-slate-200">Top &rarr; Down (0 at top)</td>
-                  <td className="p-3 border-r border-slate-200 font-mono">0.1 mL</td>
-                  <td className="p-3 text-orange-700 font-bold border-r border-slate-200">Hundredths (0.01 mL)</td>
-                  <td className="p-3 font-mono font-bold text-emerald-700 border-r border-slate-200">±0.01 mL</td>
-                  <td className="p-3">Quantitative Acid-Base & Redox Titrations</td>
-                </tr>
-                <tr className="hover:bg-slate-50/80">
-                  <td className="p-3 font-bold text-blue-900 border-r border-slate-200">10 mL Grad. Cylinder</td>
-                  <td className="p-3 border-r border-slate-200">Bottom &rarr; Up (0 at bottom)</td>
-                  <td className="p-3 border-r border-slate-200 font-mono">0.1 mL</td>
-                  <td className="p-3 text-orange-700 font-bold border-r border-slate-200">Hundredths (0.01 mL)</td>
-                  <td className="p-3 font-mono font-bold text-emerald-700 border-r border-slate-200">±0.01 mL</td>
-                  <td className="p-3">High-precision small volume measurements</td>
-                </tr>
-                <tr className="hover:bg-slate-50/80">
-                  <td className="p-3 font-bold text-blue-900 border-r border-slate-200">100 mL Grad. Cylinder</td>
-                  <td className="p-3 border-r border-slate-200">Bottom &rarr; Up (0 at bottom)</td>
-                  <td className="p-3 border-r border-slate-200 font-mono">1.0 mL</td>
-                  <td className="p-3 text-orange-700 font-bold border-r border-slate-200">Tenths (0.1 mL)</td>
-                  <td className="p-3 font-mono font-bold text-blue-700 border-r border-slate-200">±0.1 mL</td>
-                  <td className="p-3">Standard general lab volume measurement</td>
-                </tr>
-                <tr className="hover:bg-slate-50/80">
-                  <td className="p-3 font-bold text-blue-900 border-r border-slate-200">250 mL Griffin Beaker</td>
-                  <td className="p-3 border-r border-slate-200">Bottom &rarr; Up (coarse)</td>
-                  <td className="p-3 border-r border-slate-200 font-mono">25 mL</td>
-                  <td className="p-3 text-orange-700 font-bold border-r border-slate-200">Single Units (1 mL)</td>
-                  <td className="p-3 font-mono font-bold text-amber-700 border-r border-slate-200">±5% (~±5 mL)</td>
-                  <td className="p-3">Rough mixing, heating, holding reagents (NOT for precise volume)</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Tab 2 Step Footer with Glassware Gate */}
-          <div className="p-5 bg-white rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
+          {/* Optional collapsible quick comparison */}
+          <div>
             <button
-              onClick={() => handleTabChange('concept')}
-              className="w-full sm:w-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              onClick={() => setShowCompareTable((v) => !v)}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Previous: 1. The Fundamental Rule</span>
+              <span>{showCompareTable ? 'Hide' : 'Show'} quick comparison table</span>
+              {showCompareTable ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
-
-            {isGlasswareComplete ? (
-              <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
-                <div className="text-xs text-emerald-800 font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>All 3 Glassware Types Explored!</span>
-                </div>
-                <button
-                  onClick={() => handleTabChange('sandbox')}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
-                >
-                  <span>Continue to Part 3: Interactive Sandbox</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
-                <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-200">
-                  <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    Explore all 3 pieces of glassware ({exploredGlassware.length}/3) to unlock Part 3.
-                  </span>
-                </div>
-                <button
-                  onClick={() => setGlasswareLockedNotice(true)}
-                  className="w-full sm:w-auto px-4 py-2.5 bg-slate-200 text-slate-500 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Part 3 Locked</span>
-                </button>
+            {showCompareTable && (
+              <div className="mt-2 bg-white border border-slate-200 rounded-xl overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 font-semibold">
+                      <th className="py-2.5 px-4">Glassware</th>
+                      <th className="py-2.5 px-4">Direction</th>
+                      <th className="py-2.5 px-4">Marks</th>
+                      <th className="py-2.5 px-4">Precision</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-700 tabular-nums">
+                    <tr>
+                      <td className="py-2 px-4 font-medium text-slate-900">100 mL Cylinder</td>
+                      <td className="py-2 px-4">Bottom-up</td>
+                      <td className="py-2 px-4 font-mono">1 mL</td>
+                      <td className="py-2 px-4 font-mono">±0.1 mL</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 px-4 font-medium text-slate-900">50 mL Buret</td>
+                      <td className="py-2 px-4">Top-down</td>
+                      <td className="py-2 px-4 font-mono">0.1 mL</td>
+                      <td className="py-2 px-4 font-mono">±0.01 mL</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 px-4 font-medium text-slate-900">250 mL Beaker</td>
+                      <td className="py-2 px-4">Bottom-up</td>
+                      <td className="py-2 px-4 font-mono">25 mL</td>
+                      <td className="py-2 px-4 font-mono">±5%</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
-        </div>
+
+          <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-4">
+            <button
+              onClick={() => handleTabClick('concept')}
+              className="px-4 py-2 text-slate-600 hover:text-slate-900 text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Previous</span>
+            </button>
+
+            {isPart2Done ? (
+              <button
+                onClick={() => handleTabClick('sandbox')}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <span>Next: Sandbox</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : currentGwDone && nextUnviewedGw ? (
+              <button
+                onClick={() => handleGlasswareTab(nextUnviewedGw)}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <span>Next: {GLASSWARE_LABELS[nextUnviewedGw]}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <span className="text-xs text-slate-500">
+                Answer the check on the right ({exploredGlassware.length}/3 done)
+              </span>
+            )}
+          </div>
+        </section>
       )}
 
-      {/* TAB 3: INTERACTIVE SANDBOX & DIGIT INSPECTOR */}
+      {/* STEP 3: INTERACTIVE SANDBOX */}
       {activeTab === 'sandbox' && (
-        !isPart2Complete ? (
-          <div className="bg-white border border-amber-200 rounded-2xl p-8 sm:p-12 text-center space-y-5 max-w-lg mx-auto shadow-sm my-6">
-            <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
-              <Lock className="w-7 h-7" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-xl font-bold text-slate-900">Part 3: Sandbox Locked</h2>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Please complete <strong>Part 2: Meniscus, Burets & Beakers</strong> and explore all 3 pieces of glassware first ({exploredGlassware.length}/3 examined).
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                setActiveTab('meniscus');
-                const nextUnviewed = ALL_GLASSWARE.find((g) => !exploredGlassware.includes(g)) || 'cylinder';
-                handleGlasswareSelect(nextUnviewed);
-              }}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
-            >
-              <Eye className="w-4 h-4" />
-              <span>Go to Part 2: Meniscus & Glassware</span>
-            </button>
-          </div>
-        ) : (
-        <div className="space-y-6">
-          {/* Instrument Selector */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-            <div className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-blue-600" />
-              Choose Instrument to Explore:
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => setSandboxInstrument('ruler')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  sandboxInstrument === 'ruler'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <Ruler className="w-3.5 h-3.5" />
-                Ruler
-              </button>
-              <button
-                onClick={() => setSandboxInstrument('cylinder')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  sandboxInstrument === 'cylinder'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                Graduated Cylinder
-              </button>
-              <button
-                onClick={() => setSandboxInstrument('buret')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  sandboxInstrument === 'buret'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <Droplets className="w-3.5 h-3.5" />
-                Buret (Biuret)
-              </button>
-              <button
-                onClick={() => setSandboxInstrument('beaker')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  sandboxInstrument === 'beaker'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <FlaskConical className="w-3.5 h-3.5 text-emerald-600" />
-                Beaker (Approx.)
-              </button>
-            </div>
+        <section className="space-y-5">
+          <div className="max-w-3xl space-y-1.5">
+            <p className="text-sm leading-relaxed text-slate-700">
+              This interactive sandbox puts all four lab tools in one place so you can practice reading scales freely.
+              As you drag a strip or liquid level, the reading panel beside it updates live, showing{' '}
+              <strong className="text-blue-700">certain digits</strong> from the lines and the{' '}
+              <strong className="text-orange-600">estimated digit</strong> between them.
+            </p>
+            <p className="text-sm leading-relaxed text-slate-600">
+              <strong className="text-slate-900">What to do:</strong> Complete the two slider goals next to the
+              instrument (set the <strong>Ruler</strong> between 6.0 and 6.5 cm, and the <strong>Buret</strong> to
+              30.00 mL or higher) to unlock Part 4. You can also switch between fine and coarse scales to see how
+              decimal places change.
+            </p>
           </div>
 
-          {/* RULER SANDBOX */}
-          {sandboxInstrument === 'ruler' && (
-            <div className="space-y-4">
-              <div className="flex gap-2">
+          {/* Instrument switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(['ruler', 'cylinder', 'buret', 'beaker'] as const).map((id) => (
                 <button
-                  onClick={() => setRulerType('fine_1mm')}
-                  className={`text-xs px-3.5 py-1.5 rounded-lg font-semibold border transition-all cursor-pointer ${
-                    rulerType === 'fine_1mm'
-                      ? 'bg-blue-50 text-blue-700 border-blue-300'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  key={id}
+                  onClick={() => setSandboxInstrument(id)}
+                  className={`px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium capitalize transition-colors cursor-pointer ${
+                    sandboxInstrument === id
+                      ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Standard mm Scale (0.1 cm marks &rarr; 2 decimal places)
+                  {id}
+                </button>
+              ))}
+            </div>
+
+            {sandboxInstrument === 'ruler' && (
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <button
+                  onClick={() => setRulerType('fine_1mm')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                    rulerType === 'fine_1mm' ? 'bg-white text-blue-700 shadow-xs font-semibold' : 'text-slate-600'
+                  }`}
+                >
+                  0.1 cm marks
                 </button>
                 <button
                   onClick={() => setRulerType('coarse_1cm')}
-                  className={`text-xs px-3.5 py-1.5 rounded-lg font-semibold border transition-all cursor-pointer ${
-                    rulerType === 'coarse_1cm'
-                      ? 'bg-blue-50 text-blue-700 border-blue-300'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                    rulerType === 'coarse_1cm' ? 'bg-white text-blue-700 shadow-xs font-semibold' : 'text-slate-600'
                   }`}
                 >
-                  Coarse Scale (1 cm marks &rarr; 1 decimal place)
+                  1 cm marks
                 </button>
               </div>
+            )}
 
-              <RulerInstrument
-                lengthCm={sandboxRulerLength}
-                rulerType={rulerType}
-                interactive={true}
-                onLengthChange={setSandboxRulerLength}
-                showZoom={false}
-                highlightZones={true}
-              />
-
-              {(() => {
-                const b = getRulerBreakdown();
-                return (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                    <div className="text-xs uppercase tracking-wider text-blue-700 font-bold mb-4 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-blue-600" />
-                      Live Measurement Anatomy Breakdown
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                      <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-                        <div className="text-xs text-slate-500 font-medium">Smallest Marked Line:</div>
-                        <div className="text-xl font-mono font-bold text-slate-900 mt-0.5">{b.smallestDiv} cm</div>
-                      </div>
-
-                      <div className="bg-blue-50/80 p-4 rounded-xl border border-blue-200">
-                        <div className="text-xs text-blue-800 font-bold">Certain Digits (Known):</div>
-                        <div className="text-2xl font-mono font-bold text-blue-900 mt-0.5">{b.certainPart}</div>
-                        <div className="text-[11px] text-blue-600 mt-1">Read directly on ruler marks</div>
-                      </div>
-
-                      <div className="bg-orange-50/80 p-4 rounded-xl border border-orange-200">
-                        <div className="text-xs text-orange-800 font-bold">Uncertain Digit (Estimated):</div>
-                        <div className="text-2xl font-mono font-bold text-orange-900 mt-0.5">.{b.uncertainPart}</div>
-                        <div className="text-[11px] text-orange-600 mt-1">Estimated fraction between marks</div>
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
-                      <div>
-                        <div className="text-xs text-slate-500 font-semibold">Full Chemistry Lab Record:</div>
-                        <div className="text-3xl font-mono font-bold text-slate-900 mt-0.5">
-                          <span className="text-blue-700">{b.certainPart}</span>
-                          <span className="text-orange-600">{b.uncertainPart}</span>{' '}
-                          <span className="text-slate-600 text-2xl">{b.unit}</span>
-                        </div>
-                      </div>
-                      <div className="text-xs text-slate-600 max-w-md leading-relaxed">{b.explanation}</div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-
-          {/* GRADUATED CYLINDER SANDBOX */}
-          {sandboxInstrument === 'cylinder' && (
-            <div className="space-y-4">
-              <div className="flex gap-2">
+            {sandboxInstrument === 'cylinder' && (
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
                   onClick={() => setCylinderType('100mL')}
-                  className={`text-xs px-3.5 py-1.5 rounded-lg font-semibold border transition-all cursor-pointer ${
-                    cylinderType === '100mL'
-                      ? 'bg-blue-50 text-blue-700 border-blue-300'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                    cylinderType === '100mL' ? 'bg-white text-blue-700 shadow-xs font-semibold' : 'text-slate-600'
                   }`}
                 >
-                  100 mL Cylinder (1 mL marks &rarr; Read tenths 0.1 mL)
+                  100 mL
                 </button>
                 <button
                   onClick={() => setCylinderType('10mL')}
-                  className={`text-xs px-3.5 py-1.5 rounded-lg font-semibold border transition-all cursor-pointer ${
-                    cylinderType === '10mL'
-                      ? 'bg-blue-50 text-blue-700 border-blue-300'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                    cylinderType === '10mL' ? 'bg-white text-blue-700 shadow-xs font-semibold' : 'text-slate-600'
                   }`}
                 >
-                  10 mL Cylinder (0.1 mL marks &rarr; Read hundredths 0.01 mL)
+                  10 mL
                 </button>
               </div>
+            )}
 
-              <GraduatedCylinderInstrument
-                volumeMl={sandboxCylinderVolume}
-                cylinderType={cylinderType}
-                interactive={true}
-                onVolumeChange={setSandboxCylinderVolume}
-                showMeniscusLine={true}
-                showZoom={true}
-              />
-
-              {(() => {
-                const b = getCylinderBreakdown();
-                return (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                    <div className="text-xs uppercase tracking-wider text-blue-700 font-bold mb-4 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-blue-600" />
-                      Live Meniscus Anatomy Breakdown
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                      <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-                        <div className="text-xs text-slate-500 font-medium">Smallest Marked Line:</div>
-                        <div className="text-xl font-mono font-bold text-slate-900 mt-0.5">{b.smallestDiv} mL</div>
-                      </div>
-
-                      <div className="bg-blue-50/80 p-4 rounded-xl border border-blue-200">
-                        <div className="text-xs text-blue-800 font-bold">Certain Digits (Known):</div>
-                        <div className="text-2xl font-mono font-bold text-blue-900 mt-0.5">{b.certainPart}</div>
-                        <div className="text-[11px] text-blue-600 mt-1">Bottom of meniscus has passed these lines</div>
-                      </div>
-
-                      <div className="bg-orange-50/80 p-4 rounded-xl border border-orange-200">
-                        <div className="text-xs text-orange-800 font-bold">Uncertain Digit (Estimated):</div>
-                        <div className="text-2xl font-mono font-bold text-orange-900 mt-0.5">.{b.uncertainPart}</div>
-                        <div className="text-[11px] text-orange-600 mt-1">Estimated distance between closest lines</div>
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
-                      <div>
-                        <div className="text-xs text-slate-500 font-semibold">Full Chemistry Lab Record:</div>
-                        <div className="text-3xl font-mono font-bold text-slate-900 mt-0.5">
-                          <span className="text-blue-700">{b.certainPart}</span>
-                          <span className="text-orange-600">{b.uncertainPart}</span>{' '}
-                          <span className="text-slate-600 text-2xl">{b.unit}</span>
-                        </div>
-                      </div>
-                      <div className="text-xs text-slate-600 max-w-md leading-relaxed">{b.explanation}</div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-
-          {/* BURET SANDBOX */}
-          {sandboxInstrument === 'buret' && (
-            <div className="space-y-4">
-              <BuretInstrument
-                volumeMl={sandboxBuretReading}
-                maxCapacity={50}
-                interactive={true}
-                onVolumeChange={setSandboxBuretReading}
-                showMeniscusLine={true}
-                showZoom={true}
-              />
-
-              {(() => {
-                const b = getBuretBreakdown();
-                return (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                    <div className="text-xs uppercase tracking-wider text-sky-700 font-bold mb-4 flex items-center gap-1.5">
-                      <Droplets className="w-4 h-4 text-sky-600" />
-                      Buret Titration Reading Anatomy (Downwards Scale)
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                      <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-                        <div className="text-xs text-slate-500 font-medium">Smallest Marked Line:</div>
-                        <div className="text-xl font-mono font-bold text-slate-900 mt-0.5">0.1 mL</div>
-                        <div className="text-[11px] text-slate-500 mt-1">Scale numbers 0.00 &rarr; 50.00 mL downward</div>
-                      </div>
-
-                      <div className="bg-sky-50/80 p-4 rounded-xl border border-sky-200">
-                        <div className="text-xs text-sky-800 font-bold">Certain Digits (Known):</div>
-                        <div className="text-2xl font-mono font-bold text-sky-900 mt-0.5">{b.certainPart}</div>
-                        <div className="text-[11px] text-sky-600 mt-1">Read tenths line above the meniscus bottom</div>
-                      </div>
-
-                      <div className="bg-orange-50/80 p-4 rounded-xl border border-orange-200">
-                        <div className="text-xs text-orange-800 font-bold">Uncertain Digit (Estimated):</div>
-                        <div className="text-2xl font-mono font-bold text-orange-900 mt-0.5">.{b.uncertainPart}</div>
-                        <div className="text-[11px] text-orange-600 mt-1">Estimated hundredths fraction (0.01 mL)</div>
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
-                      <div>
-                        <div className="text-xs text-slate-500 font-semibold">Full Chemistry Lab Record:</div>
-                        <div className="text-3xl font-mono font-bold text-slate-900 mt-0.5">
-                          <span className="text-sky-700">{b.certainPart}</span>
-                          <span className="text-orange-600">{b.uncertainPart}</span>{' '}
-                          <span className="text-slate-600 text-2xl">{b.unit}</span>
-                        </div>
-                      </div>
-                      <div className="text-xs text-slate-600 max-w-md leading-relaxed">{b.explanation}</div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-
-          {/* BEAKER SANDBOX */}
-          {sandboxInstrument === 'beaker' && (
-            <div className="space-y-4">
-              <div className="flex gap-2">
+            {sandboxInstrument === 'beaker' && (
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
                   onClick={() => setSandboxBeakerType('250mL')}
-                  className={`text-xs px-3.5 py-1.5 rounded-lg font-semibold border transition-all cursor-pointer ${
-                    sandboxBeakerType === '250mL'
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 font-bold'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                    sandboxBeakerType === '250mL' ? 'bg-white text-blue-700 shadow-xs font-semibold' : 'text-slate-600'
                   }`}
                 >
-                  250 mL Griffin Beaker (25 mL marks)
+                  250 mL
                 </button>
                 <button
                   onClick={() => setSandboxBeakerType('100mL')}
-                  className={`text-xs px-3.5 py-1.5 rounded-lg font-semibold border transition-all cursor-pointer ${
-                    sandboxBeakerType === '100mL'
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 font-bold'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                    sandboxBeakerType === '100mL' ? 'bg-white text-blue-700 shadow-xs font-semibold' : 'text-slate-600'
                   }`}
                 >
-                  100 mL Griffin Beaker (10 mL marks)
+                  100 mL
                 </button>
-              </div>
-
-              <BeakerInstrument
-                volumeMl={sandboxBeakerVolume}
-                beakerType={sandboxBeakerType}
-                interactive={true}
-                onVolumeChange={setSandboxBeakerVolume}
-                showMeniscusLine={true}
-                showZoom={true}
-              />
-
-              {(() => {
-                const b = getBeakerBreakdown();
-                return (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                    <div className="text-xs uppercase tracking-wider text-emerald-700 font-bold mb-4 flex items-center gap-1.5">
-                      <FlaskConical className="w-4 h-4 text-emerald-600" />
-                      Beaker Approximate Volume Breakdown (Coarse Estimation)
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                      <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-                        <div className="text-xs text-slate-500 font-medium">Smallest Division:</div>
-                        <div className="text-xl font-mono font-bold text-slate-900 mt-0.5">{b.smallestDiv} mL</div>
-                        <div className="text-[11px] text-amber-600 font-semibold mt-1">Approximate Container (±5%)</div>
-                      </div>
-
-                      <div className="bg-emerald-50/80 p-4 rounded-xl border border-emerald-200">
-                        <div className="text-xs text-emerald-800 font-bold">Certain Baseline:</div>
-                        <div className="text-2xl font-mono font-bold text-emerald-900 mt-0.5">{b.certainPart} mL</div>
-                        <div className="text-[11px] text-emerald-600 mt-1">Nearest lower marked graduation</div>
-                      </div>
-
-                      <div className="bg-orange-50/80 p-4 rounded-xl border border-orange-200">
-                        <div className="text-xs text-orange-800 font-bold">Estimated Approximate Value:</div>
-                        <div className="text-2xl font-mono font-bold text-orange-900 mt-0.5">{b.formatted} mL</div>
-                        <div className="text-[11px] text-orange-600 mt-1">Uncertain in single digits (±5 mL)</div>
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
-                      <div>
-                        <div className="text-xs text-slate-500 font-semibold">Chemistry Lab Record:</div>
-                        <div className="text-3xl font-mono font-bold text-slate-900 mt-0.5">
-                          <span className="text-emerald-800">{b.formatted}</span>{' '}
-                          <span className="text-slate-600 text-2xl">{b.unit}</span>
-                        </div>
-                      </div>
-                      <div className="text-xs text-slate-600 max-w-md leading-relaxed">{b.explanation}</div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-
-          {/* Tab 3 Step Footer */}
-          <div className="p-4 bg-white rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
-            <button
-              onClick={() => handleTabChange('meniscus')}
-              className="w-full sm:w-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Previous: 2. Meniscus & Burets</span>
-            </button>
-            <div className="text-xs text-slate-500 font-medium">Part 3 of 4 Completed</div>
-            <button
-              onClick={() => handleTabChange('pitfalls')}
-              className="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
-            >
-              <span>Continue to Part 4: Common Pitfalls & Zeros</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-        )
-      )}
-
-      {/* TAB 4: COMMON PITFALLS & ZEROS */}
-      {activeTab === 'pitfalls' && (
-        !isPart2Complete ? (
-          <div className="bg-white border border-amber-200 rounded-2xl p-8 sm:p-12 text-center space-y-5 max-w-lg mx-auto shadow-sm my-6">
-            <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
-              <Lock className="w-7 h-7" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-xl font-bold text-slate-900">Part 4: Pitfalls & Zeros Locked</h2>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Please complete <strong>Part 2: Meniscus, Burets & Beakers</strong> and explore all 3 pieces of glassware first ({exploredGlassware.length}/3 examined).
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                setActiveTab('meniscus');
-                const nextUnviewed = ALL_GLASSWARE.find((g) => !exploredGlassware.includes(g)) || 'cylinder';
-                handleGlasswareSelect(nextUnviewed);
-              }}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
-            >
-              <Eye className="w-4 h-4" />
-              <span>Go to Part 2: Meniscus & Glassware</span>
-            </button>
-          </div>
-        ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-2 text-rose-700 font-bold mb-3">
-              <AlertCircle className="w-5 h-5 text-rose-600" />
-              Pitfall 1: Dropping the Estimated Zero ("5" vs "5.00")
-            </div>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
-              If an object lands exactly on the 5 cm mark on a millimeter ruler (0.1 cm markings), students often write{' '}
-              <code className="text-rose-700 font-mono bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">5 cm</code> or{' '}
-              <code className="text-rose-700 font-mono bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">5.0 cm</code>.
-            </p>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
-              <div className="text-rose-700 flex items-center gap-1.5 font-medium">
-                <span className="font-bold">❌ 5 cm</span> &rarr; Implies ruler only had 10 cm marks!
-              </div>
-              <div className="text-rose-700 flex items-center gap-1.5 font-medium">
-                <span className="font-bold">❌ 5.0 cm</span> &rarr; Implies ruler only had 1 cm marks!
-              </div>
-              <div className="text-emerald-700 flex items-center gap-1.5 font-bold text-xs pt-1.5 border-t border-slate-200">
-                <span>✔ 5.00 cm</span> &rarr; Correctly indicates 0.1 cm marks with estimated zero in hundredths!
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-2 text-orange-700 font-bold mb-3">
-              <AlertCircle className="w-5 h-5 text-orange-600" />
-              Pitfall 2: Fabricating Too Many Digits
-            </div>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
-              On a 100 mL graduated cylinder with markings every 1 mL, you can only estimate <strong>tenths</strong> (one
-              place past the smallest marked graduation).
-            </p>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
-              <div className="text-rose-700 flex items-center gap-1.5 font-medium">
-                <span className="font-bold">❌ 42.63 mL</span> &rarr; You cannot realistically estimate hundredths of a mL by eye!
-              </div>
-              <div className="text-emerald-700 flex items-center gap-1.5 font-bold text-xs pt-1.5 border-t border-slate-200">
-                <span>✔ 42.6 mL</span> &rarr; Exactly 1 estimated uncertain digit.
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-2 text-sky-700 font-bold mb-3">
-              <Droplets className="w-5 h-5 text-sky-600" />
-              Pitfall 3: Inverting the Buret Scale (Top vs Bottom)
-            </div>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
-              Because burets count <strong>downward from 0.00 at the top</strong>, students often mistakenly read upward from the lower major number.
-            </p>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
-              <div className="text-rose-700 flex items-center gap-1.5 font-medium">
-                <span className="font-bold">❌ 19.65 mL</span> &rarr; Misread upwards from 20 instead of downwards from 18!
-              </div>
-              <div className="text-emerald-700 flex items-center gap-1.5 font-bold text-xs pt-1.5 border-t border-slate-200">
-                <span>✔ 18.35 mL</span> &rarr; Correctly identified 18 as the upper number and counted downward.
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-2 text-emerald-700 font-bold mb-3">
-              <FlaskConical className="w-5 h-5 text-emerald-600" />
-              Pitfall 4: Treating Beakers as Precision Glassware
-            </div>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
-              Beakers are labeled &ldquo;Approximate Volumes&rdquo; (±5%). Recording decimals from a beaker violates scientific standards.
-            </p>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
-              <div className="text-rose-700 flex items-center gap-1.5 font-medium">
-                <span className="font-bold">❌ 125.40 mL from beaker</span> &rarr; Physically impossible precision on coarse 25 mL marks!
-              </div>
-              <div className="text-emerald-700 flex items-center gap-1.5 font-bold text-xs pt-1.5 border-t border-slate-200">
-                <span>✔ ~125 mL</span> &rarr; If precision is needed, transfer to a graduated cylinder or volumetric flask!
-              </div>
-            </div>
-          </div>
-
-          {/* Tab 4 Step Footer / Practice Launcher */}
-          <div className="md:col-span-2 p-5 bg-white rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
-            <button
-              onClick={() => handleTabChange('sandbox')}
-              className="w-full sm:w-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Previous: 3. Interactive Sandbox</span>
-            </button>
-
-            {isLearnComplete ? (
-              <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
-                <div className="text-xs text-emerald-800 font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>All 4 Learning Parts Completed!</span>
-                </div>
-                <button
-                  onClick={onStartPractice}
-                  className="w-full sm:w-auto px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer animate-pulse uppercase tracking-wider"
-                >
-                  <span>Start Practice Lab</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-200">
-                <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>
-                  Please explore remaining parts ({exploredCount}/4 completed) to unlock Practice Lab.
-                </span>
               </div>
             )}
           </div>
-        </div>
-        )
-      )}
 
-      {/* Glassware Exploration Requirement Modal */}
-      {glasswareLockedNotice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 sm:p-7 shadow-xl relative space-y-4 text-slate-800 animate-in fade-in zoom-in duration-200">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Interactive Instrument */}
+            <div className="lg:col-span-8">
+              {sandboxInstrument === 'ruler' && (
+                <RulerInstrument
+                  lengthCm={sandboxRulerLength}
+                  rulerType={rulerType}
+                  interactive={true}
+                  onLengthChange={handleRulerChange}
+                  showZoom={false}
+                  highlightZones={true}
+                />
+              )}
+              {sandboxInstrument === 'cylinder' && (
+                <GraduatedCylinderInstrument
+                  volumeMl={sandboxCylinderVolume}
+                  cylinderType={cylinderType}
+                  interactive={true}
+                  onVolumeChange={setSandboxCylinderVolume}
+                  showMeniscusLine={true}
+                  showZoom={true}
+                />
+              )}
+              {sandboxInstrument === 'buret' && (
+                <BuretInstrument
+                  volumeMl={sandboxBuretReading}
+                  maxCapacity={50}
+                  interactive={true}
+                  onVolumeChange={handleBuretChange}
+                  showMeniscusLine={true}
+                  showZoom={true}
+                />
+              )}
+              {sandboxInstrument === 'beaker' && (
+                <BeakerInstrument
+                  volumeMl={sandboxBeakerVolume}
+                  beakerType={sandboxBeakerType}
+                  interactive={true}
+                  onVolumeChange={setSandboxBeakerVolume}
+                  showMeniscusLine={true}
+                  showZoom={true}
+                />
+              )}
+            </div>
+
+            {/* Right: Live Recorded Measurement + Slider Goals */}
+            <aside className="lg:col-span-4 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  Recorded Measurement
+                </div>
+                <div className="font-mono tabular-nums text-4xl font-bold text-slate-900">
+                  {sandbox.prefix}
+                  <span className="text-blue-700">{sandbox.certainDisplay}</span>
+                  <span className="text-orange-600">{sandbox.uncertainDisplay}</span>{' '}
+                  <span className="text-slate-500 text-2xl">{sandbox.unit}</span>
+                </div>
+                <div className="text-xs text-slate-600 tabular-nums space-y-0.5">
+                  <div>
+                    Marks: <strong className="font-mono text-slate-800">{sandbox.smallestMark}</strong>
+                  </div>
+                  <div>
+                    <strong className="text-blue-700">Blue</strong> = certain ·{' '}
+                    <strong className="text-orange-600">Orange</strong> = estimated
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Checklist</span>
+                  <span className={`text-xs font-medium tabular-nums ${isPart3Done ? 'text-emerald-700' : 'text-slate-500'}`}>
+                    {(sbRulerGoal ? 1 : 0) + (sbBuretGoal ? 1 : 0)} of 2 done
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-2.5 text-sm">
+                  <button
+                    onClick={() => setSandboxInstrument('ruler')}
+                    className={`inline-flex items-start gap-2.5 text-left cursor-pointer ${
+                      sbRulerGoal ? 'text-emerald-700 font-medium' : 'text-slate-700 hover:text-blue-700'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 mt-0.5 rounded-full border inline-flex items-center justify-center shrink-0 ${
+                        sbRulerGoal
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'border-slate-300 text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3 h-3" />
+                    </span>
+                    <span>Drag the <strong>Ruler</strong> between 6.0 and 6.5 cm</span>
+                  </button>
+
+                  <button
+                    onClick={() => setSandboxInstrument('buret')}
+                    className={`inline-flex items-start gap-2.5 text-left cursor-pointer ${
+                      sbBuretGoal ? 'text-emerald-700 font-medium' : 'text-slate-700 hover:text-blue-700'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 mt-0.5 rounded-full border inline-flex items-center justify-center shrink-0 ${
+                        sbBuretGoal
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'border-slate-300 text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3 h-3" />
+                    </span>
+                    <span>Drag the <strong>Buret</strong> to 30.00 mL or higher</span>
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-4">
             <button
-              onClick={() => setGlasswareLockedNotice(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+              onClick={() => handleTabClick('meniscus')}
+              className="px-4 py-2 text-slate-600 hover:text-slate-900 text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <X className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
+              <span>Previous</span>
             </button>
 
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
-                <Lock className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-base text-slate-900">
-                  Part 2: Glassware Review Required
-                </h3>
-                <p className="text-xs text-slate-500 font-medium">
-                  Complete Part 2 to unlock Parts 3 & 4 ({exploredGlassware.length}/3 glassware examined)
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs text-slate-700 leading-relaxed">
-              <p>
-                Before accessing <strong>Part 3 (Interactive Sandbox)</strong> or <strong>Part 4 (Common Pitfalls)</strong>, you must examine all 3 pieces of glassware in Part 2 to understand their markings, scales, and meniscus rules:
-              </p>
-              <div className="space-y-1.5 pt-1">
-                {[
-                  { id: 'cylinder', label: '1. Graduated Cylinder (±0.1 mL)' },
-                  { id: 'buret', label: '2. 50 mL Buret (±0.01 mL - Downward)' },
-                  { id: 'beaker', label: '3. 250 mL Beaker (Approximate ±5%)' },
-                ].map((gw) => {
-                  const done = exploredGlassware.includes(gw.id);
-                  return (
-                    <div
-                      key={gw.id}
-                      onClick={() => {
-                        handleGlasswareSelect(gw.id as GlasswareType);
-                        setActiveTab('meniscus');
-                        setGlasswareLockedNotice(false);
-                      }}
-                      className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-white border border-slate-200/80 hover:border-blue-300 cursor-pointer transition-colors"
-                    >
-                      <span className={done ? 'text-slate-800 font-medium' : 'text-slate-600'}>
-                        {gw.label}
-                      </span>
-                      {done ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                          <Check className="w-3 h-3" />
-                          Viewed
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-blue-700 font-bold text-[11px] bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-                          Click to View &rarr;
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex gap-2.5 pt-1">
-              <button
-                onClick={() => {
-                  setActiveTab('meniscus');
-                  const nextUnviewed = ALL_GLASSWARE.find((g) => !exploredGlassware.includes(g)) || 'cylinder';
-                  handleGlasswareSelect(nextUnviewed);
-                  setGlasswareLockedNotice(false);
-                }}
-                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-              >
-                <span>Go to Part 2: Glassware Review</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setGlasswareLockedNotice(false)}
-                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
+            <button
+              onClick={() => handleTabClick('pitfalls')}
+              disabled={!isPart3Done}
+              className={`px-5 py-2.5 text-sm font-semibold rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                isPart3Done
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              <span>Next: Pitfalls</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
-        </div>
+        </section>
+      )}
+
+      {/* STEP 4: COMMON PITFALLS */}
+      {activeTab === 'pitfalls' && (
+        <section className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="max-w-3xl space-y-1.5">
+              <p className="text-sm leading-relaxed text-slate-700">
+                Even after learning the rule, four common mistakes come up often in chemistry labs: dropping a trailing
+                zero when a value lands right on a line, reporting extra digits a tool cannot measure, reading a buret
+                upward instead of downward, and treating wide beaker marks like exact decimals.
+              </p>
+              <p className="text-sm leading-relaxed text-slate-600">
+                <strong className="text-slate-900">What to do:</strong> Look at each scenario below and choose the
+                correct scientific reading for all four cards to unlock <strong>02 Practice Lab</strong>.
+              </p>
+            </div>
+            <span className={`text-xs font-medium tabular-nums shrink-0 ${isPart4Done ? 'text-emerald-700' : 'text-slate-500'}`}>
+              {pitfallCount} of 4 done
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {PITFALLS.map((p) => {
+              const solved = !!pitfallSolved[p.id];
+              const hint = pitfallHints[p.id];
+              return (
+                <article key={p.id} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-slate-900">{p.title}</h2>
+                    {solved && <Check className="w-4 h-4 text-emerald-600 shrink-0" aria-label="Correct" />}
+                  </div>
+
+                  <div className="flex gap-2">
+                    {p.options.map((opt) => {
+                      const isCorrectPick = solved && opt === p.answer;
+                      return (
+                        <button
+                          key={opt}
+                          onClick={() => handlePitfallPick(p.id, opt, p.answer, p.hint)}
+                          disabled={solved}
+                          className={`flex-1 py-2.5 rounded-lg border font-mono text-sm font-semibold transition-colors cursor-pointer ${
+                            isCorrectPick
+                              ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                              : solved
+                              ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-default'
+                              : 'bg-slate-50 border-slate-300 text-slate-900 hover:border-blue-500 hover:bg-blue-50'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {solved ? (
+                    <p className="text-xs text-emerald-700">{p.takeaway}</p>
+                  ) : hint ? (
+                    <p className="text-xs text-amber-800">{hint}</p>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-4">
+            <button
+              onClick={() => handleTabClick('sandbox')}
+              className="px-4 py-2 text-slate-600 hover:text-slate-900 text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Previous</span>
+            </button>
+
+            {isLearnComplete ? (
+              <button
+                onClick={onStartPractice}
+                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <span>Start Practice Lab</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <span className="text-xs text-slate-500">
+                Solve all 4 ({pitfallCount}/4) to unlock Practice Lab
+              </span>
+            )}
+          </div>
+        </section>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { StudentStats, PracticeProblem, SpotErrorProblem } from '../../types/measurement';
 import { SPOT_THE_ERROR_PROBLEMS, generateRandomProblem } from '../../data/measurementData';
 import { RulerInstrument } from '../instruments/RulerInstrument';
@@ -66,6 +66,17 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
     msg: string;
   } | null>(null);
   const [blitzSummary, setBlitzSummary] = useState<{ score: number; solved: number; bestStreak: number } | null>(null);
+  const [blitzRoundSolved, setBlitzRoundSolved] = useState(0);
+  const [blitzRoundBestStreak, setBlitzRoundBestStreak] = useState(0);
+
+  const statsRef = useRef(stats);
+  const blitzScoreRef = useRef(0);
+  const blitzSolvedRef = useRef(0);
+  const blitzRoundBestStreakRef = useRef(0);
+
+  useEffect(() => {
+    statsRef.current = stats;
+  }, [stats]);
 
   // =====================
   // SPOT THE ERROR STATE
@@ -114,6 +125,11 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
     setBlitzScore(0);
     setBlitzStreak(0);
     setBlitzMultiplier(1);
+    setBlitzRoundSolved(0);
+    setBlitzRoundBestStreak(0);
+    blitzScoreRef.current = 0;
+    blitzSolvedRef.current = 0;
+    blitzRoundBestStreakRef.current = 0;
     setBlitzSummary(null);
     setBlitzFeedback(null);
     setBlitzInput('');
@@ -124,10 +140,20 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
     setBlitzActive(false);
     sounds.playLevelUp();
     confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+    const finalScore = blitzScoreRef.current;
+    const finalSolved = blitzSolvedRef.current;
+    const finalBestStreak = blitzRoundBestStreakRef.current;
     setBlitzSummary({
-      score: blitzScore,
-      solved: Math.floor(blitzScore / 50),
-      bestStreak: blitzStreak,
+      score: finalScore,
+      solved: finalSolved,
+      bestStreak: finalBestStreak,
+    });
+    const current = statsRef.current;
+    onUpdateStats({
+      ...current,
+      blitzRounds: (current.blitzRounds || 0) + 1,
+      blitzBestScore: Math.max(current.blitzBestScore || 0, finalScore),
+      blitzBestStreak: Math.max(current.blitzBestStreak || 0, finalBestStreak),
     });
   };
 
@@ -159,9 +185,18 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
     if (!isNaN(val) && enteredDec === decPlaces && diff <= tolerance) {
       sounds.playCorrect();
       const points = 50 * blitzMultiplier;
-      setBlitzScore((prev) => prev + points);
+      const nextScore = blitzScore + points;
+      const nextSolved = blitzRoundSolved + 1;
+      setBlitzScore(nextScore);
+      setBlitzRoundSolved(nextSolved);
+      blitzScoreRef.current = nextScore;
+      blitzSolvedRef.current = nextSolved;
+
       const newStreak = blitzStreak + 1;
+      const nextRoundBestStreak = Math.max(blitzRoundBestStreak, newStreak);
       setBlitzStreak(newStreak);
+      setBlitzRoundBestStreak(nextRoundBestStreak);
+      blitzRoundBestStreakRef.current = nextRoundBestStreak;
 
       const nextMult = newStreak >= 6 ? 4 : newStreak >= 3 ? 2 : 1;
       setBlitzMultiplier(nextMult);
@@ -176,6 +211,9 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
         xp: stats.xp + 30,
         currentStreak: stats.currentStreak + 1,
         bestStreak: Math.max(stats.bestStreak, stats.currentStreak + 1),
+        blitzSolved: (stats.blitzSolved || 0) + 1,
+        blitzBestScore: Math.max(stats.blitzBestScore || 0, nextScore),
+        blitzBestStreak: Math.max(stats.blitzBestStreak || 0, nextRoundBestStreak),
       });
 
       setBlitzInput('');
@@ -288,6 +326,8 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
         xp: newXP,
         currentStreak: updatedStreak,
         bestStreak: updatedBestStreak,
+        questSolved: (stats.questSolved || 0) + 1,
+        questXpEarned: (stats.questXpEarned || 0) + 40,
       });
 
       setCampaignLevel(nextLvl);
@@ -342,6 +382,7 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
         totalSolved: stats.totalSolved + 1,
         xp: stats.xp + 35,
         badges: newBadges,
+        spotErrorSolved: (stats.spotErrorSolved || 0) + 1,
       });
     } else {
       sounds.playIncorrect();
@@ -478,7 +519,7 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
           </div>
 
           {/* Campaign Question Stage */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7">
               {campaignProblem.instrumentType === 'ruler' && (
                 <RulerInstrument
@@ -524,7 +565,7 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
               )}
             </div>
 
-            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+            <div className="lg:col-span-5 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="text-xs font-bold text-blue-700 uppercase tracking-wider mb-1">
                   Level {campaignLevel}: {currentLevelConfig.name}
@@ -698,7 +739,7 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
               </div>
 
               {/* Instrument + Rapid Answer Form */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <div className="lg:col-span-7">
                   {blitzProblem.instrumentType === 'ruler' && (
                     <RulerInstrument
@@ -743,7 +784,7 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
                   )}
                 </div>
 
-                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+                <div className="lg:col-span-5 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
                   <form onSubmit={handleBlitzSubmit} className="space-y-4">
                     <div className="text-xs font-bold text-blue-700 uppercase tracking-wider">
                       Target: {blitzProblem.title}
@@ -865,7 +906,7 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                   {/* Left Column: Visual Instrument */}
                   <div className="lg:col-span-7">
                     {prob.instrumentType === 'ruler' && (
@@ -912,7 +953,7 @@ export const GameQuestModule: React.FC<GameQuestModuleProps> = ({ stats, onUpdat
                   </div>
 
                   {/* Right Column: Student Claim & Evaluation Choices */}
-                  <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+                  <div className="lg:col-span-5 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
                     <div className="space-y-4">
                       {/* Notebook Card */}
                       <div className="bg-amber-50/70 text-slate-900 p-4 rounded-xl border border-amber-200 font-mono text-xs shadow-2xs">
