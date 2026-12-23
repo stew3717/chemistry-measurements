@@ -1,0 +1,6 @@
+{
+  "name": "ChemMeasure: Certain & Uncertain Digits Lab",
+  "description": "Interactive high school chemistry measurement tool for mastering certain vs. uncertain digits on rulers, graduated cylinders, and balances with guided practice and gamified challenges.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
